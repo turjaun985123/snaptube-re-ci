@@ -171,6 +171,8 @@ def main():
     manifest_path = os.path.join(cand_dir, "manifest.json")
     with open(manifest_path, "r", encoding="utf-8") as f:
         manifest = json.load(f)
+    if isinstance(manifest, dict):
+        manifest = manifest.get("candidates", [])
     out_dir = os.path.join(root, "hunt-results")
     os.makedirs(out_dir, exist_ok=True)
     results = []
@@ -179,7 +181,8 @@ def main():
         path = os.path.join(cand_dir, entry.get("file", cid + ".bin"))
         with open(path, "rb") as f:
             blob = f.read()
-        rec = {"id": cid, "len": len(blob), "source": entry.get("source"),
+        rec = {"id": cid, "len": len(blob),
+               "source": entry.get("source") or entry.get("source_apk_path"),
                "encoding": entry.get("encoding")}
         found = None
         for be in (True, False):
