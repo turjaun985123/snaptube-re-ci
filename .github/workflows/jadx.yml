@@ -132,6 +132,10 @@ jobs:
               fi
             done
           done
+          # Team-C: find the host implementation of o.jf2 (wa0.a codec)
+          mkdir -p filtered/host
+          grep -rl "implements jf2" out/*/sources 2>/dev/null | while read -r f; do cp "$f" "filtered/host/$(basename "$f")"; done || true
+          ls filtered/host || true
           # §8 evidence greps over the FULL decompile (not just the
           # filtered set): (a) who touches compression outside the
           # generated proto classes — a MediaHeader.compression
