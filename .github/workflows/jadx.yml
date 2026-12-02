@@ -94,7 +94,7 @@ jobs:
           # Obfuscated UMP part-dispatcher classes (EXTRACTOR-RE §5.4):
           # the o.* root package is far too large to copy wholesale, so
           # pull exactly the dispatcher/session-state classes + inners.
-          for cls in xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 ck8 lj3 i42 ii8 oi8 ; do
+          for cls in xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 ck8 lj3 i42 ii8 oi8 p00 ; do
             for dexdir in out/*/; do
               srcdir="$dexdir/sources/o"
               if [ -d "$srcdir" ]; then
@@ -116,6 +116,21 @@ jobs:
               mkdir -p "$(dirname "$dest")"
               cp -r "$src" "$dest"
             fi
+          done
+          # Team-A verifier pass (2026-12-02): numeric constants whose
+          # defining classes sit outside the package filter — SnapTube
+          # ad constants (YoutubeCodec 144P bitrate / 2K qualityId),
+          # TrackConstant (240P bitrate / HLS_720P_60FPS itag), plus
+          # o.p00 above (PoTokenFailureBreaker load-guard p00.S(j)).
+          for dexdir in out/*/; do
+            for f in com/snaptube/ads/mraid/SnapAdConstants.java com/snaptube/ad/guardian/TrackConstant.java; do
+              src="$dexdir/sources/$f"
+              if [ -f "$src" ]; then
+                dest="filtered/$(basename "$dexdir")/$(dirname "$f")"
+                mkdir -p "$dest"
+                cp "$src" "$dest/"
+              fi
+            done
           done
           # §8 evidence greps over the FULL decompile (not just the
           # filtered set): (a) who touches compression outside the
