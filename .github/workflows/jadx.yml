@@ -65,6 +65,10 @@ jobs:
           find out -name '*.java' | sort > all-classes.txt
           for pkg in \
             com/snaptube/extractor \
+            com/snaptube/dataadapter \
+            com/snaptube/plugin \
+            com/snaptube/premium/extractor \
+            com/snaptube/downloader \
             com/mobiuspace/youtube \
             com/wandoujia/mtdownload \
             com/wandoujia/m3u8download ; do
