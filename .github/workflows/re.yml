@@ -1,0 +1,103 @@
+name: REA + Ghidra reverse engineering
+
+# Parallel, per-library RE on GitHub-hosted runners (4 vCPU / 16 GB)
+# instead of the throttled local VM. Each matrix job runs REA with the
+# Ghidra provider over one target .so and uploads the evidence:
+# analyze.json, full decompile-all output, and targeted decompiles
+# for the addresses listed in targets/<lib>.addrs.txt.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "targets/**"
+      - ".github/workflows/re.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  reverse:
+    name: RE ${{ matrix.lib }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        lib: [libmp3cvt, libpglarmor, libnms, libmmkv]
+    env:
+      LIB: ${{ matrix.lib }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25 (Ghidra 12.2 requirement)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Cache Ghidra 12.2
+        uses: actions/cache@v4
+        with:
+          path: ~/ghidra-dl
+          key: ghidra-12.2-public
+
+      - name: Download + extract Ghidra 12.2
+        run: |
+          set -euo pipefail
+          mkdir -p ~/ghidra-dl ~/ghidra
+          if [ ! -f ~/ghidra-dl/ghidra.zip ]; then
+            URL=$(curl -s https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/tags/Ghidra_12.2_build \
+              | jq -r '.assets[] | select(.name | test("ghidra_12\\.2_PUBLIC.*\\.zip")) | .browser_download_url' | head -1)
+            if [ -z "$URL" ] || [ "$URL" = "null" ]; then
+              URL=$(curl -s "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases?per_page=20" \
+                | jq -r '[.[] | select(.tag_name | test("12\\.2"))][0].assets[] | select(.name | test("PUBLIC.*\\.zip")) | .browser_download_url' | head -1)
+            fi
+            echo "Ghidra URL: $URL"
+            curl -L -o ~/ghidra-dl/ghidra.zip "$URL"
+          fi
+          unzip -q -o ~/ghidra-dl/ghidra.zip -d ~/ghidra
+          DIR=$(find ~/ghidra -maxdepth 2 -name "ghidra_12.2_PUBLIC" -type d | head -1)
+          echo "GHIDRA_INSTALL_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Ghidra at: $DIR"
+
+      - name: Install REA
+        run: npm install --global rea-agents && rea --version
+
+      - name: REA doctor (ghidra provider)
+        run: rea doctor --provider ghidra --json || true
+
+      - name: Analyze target
+        run: |
+          set -uo pipefail
+          mkdir -p out
+          rea analyze "targets/$LIB.so" --provider ghidra --json > out/analyze.json 2> out/analyze.err || true
+          wc -c out/analyze.json || true
+
+      - name: Decompile all functions
+        run: |
+          set -uo pipefail
+          rea decompile-all "targets/$LIB.so" --output out/decompiled --provider ghidra > out/decompile-all.log 2>&1 || true
+          find out/decompiled -type f | wc -l || true
+
+      - name: Targeted decompiles
+        run: |
+          set -uo pipefail
+          while read -r addr; do
+            [ -z "$addr" ] && continue
+            rea decompile "targets/$LIB.so" "0x$addr" --provider ghidra --json > "out/decompile-$addr.json" 2> "out/decompile-$addr.err" || true
+          done < "targets/$LIB.addrs.txt"
+          ls -la out/
+
+      - name: Upload RE evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: re-${{ matrix.lib }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30
