@@ -94,7 +94,7 @@ jobs:
           # Obfuscated UMP part-dispatcher classes (EXTRACTOR-RE §5.4):
           # the o.* root package is far too large to copy wholesale, so
           # pull exactly the dispatcher/session-state classes + inners.
-          for cls in xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 ck8 lj3 i42 ii8 oi8 p00 ; do
+          for cls in xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 ck8 lj3 i42 ii8 oi8 hi8 p00 ; do
             for dexdir in out/*/; do
               srcdir="$dexdir/sources/o"
               if [ -d "$srcdir" ]; then
