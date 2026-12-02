@@ -1,0 +1,43 @@
+name: pglarmor validation-pair hunt
+
+# Runs the recovered bc(1011) decrypt oracle (tools/hunt.py, a direct
+# Python model of pglarmor-rs README SS4c.4; tools/vm_lift.py and
+# tools/vm_emu.py are the lifted-bytecode evidence base it was
+# cross-checked against) over every candidate blob in candidates/.
+# The verdict (pair found / exhaustive-none) comes from this job's
+# artifact, not from any local run.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "candidates/**"
+      - "tools/**"
+      - ".github/workflows/hunt.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  hunt:
+    name: bc(1011) oracle over candidates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run hunt oracle
+        run: python3 tools/hunt.py
+
+      - name: Upload hunt results
+        uses: actions/upload-artifact@v4
+        with:
+          name: pglarmor-hunt-results
+          path: hunt-results/
+          if-no-files-found: error
+          retention-days: 90
