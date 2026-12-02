@@ -11,6 +11,13 @@ name: JADX extractor RE
 # EXTRACTOR-RE.md §5.4/§6.3 (xrb, sqb, xi9, b75, go6, ho6, esb + inner
 # classes) — the SABR response-parsing core that the package filter
 # cannot reach — and a full class inventory of every dex.
+# §8 gap pass (2026-12-02): the dispatcher helper classes left
+# unrecovered by §7 — bqa (sqb's buffered reader), rqb (unsigned byte),
+# j28 (UMP part holder), b71 (media-part splitter), ln6 (MediaHeader ->
+# go6 start/duration), fq1 (consumed-range value class), vi9 (__sabr
+# descriptor serialisation) — plus CI grep evidence for who consumes
+# MediaHeader.compression and whether any crypto (Onesie) code exists
+# in the extractor/mobiuspace trees at all.
 
 on:
   workflow_dispatch:
@@ -87,7 +94,7 @@ jobs:
           # Obfuscated UMP part-dispatcher classes (EXTRACTOR-RE §5.4):
           # the o.* root package is far too large to copy wholesale, so
           # pull exactly the dispatcher/session-state classes + inners.
-          for cls in xrb sqb xi9 b75 go6 ho6 esb ; do
+          for cls in xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 ; do
             for dexdir in out/*/; do
               srcdir="$dexdir/sources/o"
               if [ -d "$srcdir" ]; then
@@ -101,6 +108,21 @@ jobs:
               fi
             done
           done
+          # §8 evidence greps over the FULL decompile (not just the
+          # filtered set): (a) who touches compression outside the
+          # generated proto classes — a MediaHeader.compression
+          # transform, if one exists, must show up here; (b) any
+          # javax.crypto / Cipher usage in the extractor + mobiuspace
+          # trees — the Onesie implementation-evidence check.
+          {
+            echo "== grep: ompression (o/, snaptube, mobiuspace; proto excluded) =="
+            grep -rl "ompression" out/*/sources/o out/*/sources/com/snaptube out/*/sources/com/mobiuspace 2>/dev/null | grep -v "ump/proto" | sort || true
+            echo "== grep: java.util.zip (o/, snaptube/extractor, mobiuspace) =="
+            grep -rl "java\.util\.zip\|GZIPInputStream\|Inflater" out/*/sources/o out/*/sources/com/snaptube/extractor out/*/sources/com/mobiuspace 2>/dev/null | sort || true
+            echo "== grep: javax.crypto / Cipher (snaptube, mobiuspace) =="
+            grep -rl "javax\.crypto\|Cipher\.getInstance" out/*/sources/com/snaptube out/*/sources/com/mobiuspace 2>/dev/null | sort || true
+          } > evidence-greps.txt 2>&1 || true
+          cat evidence-greps.txt
           find filtered -name '*.java' | sort > filtered-classes.txt
           wc -l all-classes.txt filtered-classes.txt
           du -sh filtered
@@ -113,6 +135,7 @@ jobs:
             filtered/
             filtered-classes.txt
             all-classes.txt
+            evidence-greps.txt
             logs/
           if-no-files-found: error
           retention-days: 30
