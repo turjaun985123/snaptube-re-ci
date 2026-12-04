@@ -80,7 +80,7 @@ jobs:
           for c in $CLASSES; do
             safe=$(echo "$c" | tr '.' '_')
             ~/jadx/bin/jadx --no-res --rename-flags none --single-class "$c" -d "jadx-single/$safe" "apk-dex/${DEX}.dex" > "logs/${DEX}.jadx-single.$safe.log" 2>&1 || echo "jadx single exit $? for $c"
-            find "jadx-single/$safe" -name '*.java' 2>/dev/null
+            find "jadx-single/$safe" -name '*.java' 2>/dev/null || true
           done
 
       - name: smali-assemble -> dex2jar -> Vineflower/CFR attempt
@@ -99,7 +99,7 @@ jobs:
             mkdir -p "vf2/$safe" "cfr2/$safe"
             java -jar tools/vineflower.jar "single-$safe.jar" "vf2/$safe" > "logs/${DEX}.vf-single.$safe.log" 2>&1 || echo "vf exit $? for $c"
             java -jar tools/cfr.jar "single-$safe.jar" --outputdir "cfr2/$safe" --silent true > "logs/${DEX}.cfr-single.$safe.log" 2>&1 || echo "cfr exit $? for $c"
-            find "vf2/$safe" "cfr2/$safe" -name '*.java' 2>/dev/null
+            find "vf2/$safe" "cfr2/$safe" -name '*.java' 2>/dev/null || true
           done
 
       - name: Upload residue-retry artifact
