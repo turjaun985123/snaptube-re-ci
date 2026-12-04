@@ -142,9 +142,30 @@ jobs:
               dotted = rel[:-len(".java")].replace("/", ".")
               java_top_set.add(top_level(norm_first_segment(dotted)))
 
-          failed_top = sorted({top_level(c) for c in smali_classes
-                               if top_level(c) not in java_top_set})
-          failed = sorted({c for c in smali_classes if top_level(c) in set(failed_top)})
+          failed_top_all = sorted({top_level(c) for c in smali_classes
+                                   if top_level(c) not in java_top_set})
+          # Split the no-file classes: R8 synthetic lambda classes are
+          # restored INLINE by JADX into their enclosing classes (no
+          # separate file, by design — their code is in the host class);
+          # the rest are genuinely file-less. The smali .class directive
+          # carries the synthetic flag.
+          synthetic_inline, failed_top = [], []
+          for cls in failed_top_all:
+              smali_path = os.path.join(smali_root, cls.replace(".", "/") + ".smali")
+              is_syn = False
+              try:
+                  with open(smali_path, errors="ignore") as fh:
+                      for line in fh:
+                          if line.startswith(".class"):
+                              is_syn = " synthetic " in (" " + line.strip() + " ")
+                              break
+                          if line.strip() and not line.startswith("#"):
+                              break
+              except OSError:
+                  pass
+              (synthetic_inline if is_syn else failed_top).append(cls)
+          failed = sorted({c for c in smali_classes
+                           if top_level(c) in set(failed_top) or top_level(c) in set(synthetic_inline)})
 
           # Degraded: file exists but carries JADX error markers
           degraded = []
@@ -189,10 +210,12 @@ jobs:
               "package_count": len(packages),
               "packages": packages,
               "failed_top_level_classes": failed_top,
+              "synthetic_inline_classes": synthetic_inline,
+              "no_file_top_level_classes_total": failed_top_all,
               "failed_class_entries_incl_inners": failed,
               "failed_smali_files_deposited": copied,
               "degraded_classes_with_error_markers": degraded,
-              "accounting_method": "failed = baksmali top-level classes with no JADX .java after normalising JADX quirks (pNNN package-rename prefixes stripped from the first package segment; inner classes compared at top level, since JADX emits some inners as separate $ files). Degraded = .java present but carrying JADX ERROR / decompile-incorrect markers in its first 200 KB.",
+              "accounting_method": "no-file classes are split in two: synthetic_inline = R8 synthetic (lambda) classes whose smali .class directive carries the synthetic flag — JADX restores these inline into their enclosing classes, so no separate file exists BY DESIGN and their code is inside the host class (smali still deposited); failed = the remaining baksmali top-level classes with no JADX .java, after normalising JADX quirks (pNNN package-rename prefixes stripped from the first package segment; inner classes compared at top level, since JADX emits some inners as separate $ files). Degraded = .java present but carrying JADX ERROR / decompile-incorrect markers in its first 200 KB.",
           }
           with open("manifest.json", "w") as f:
               json.dump(manifest, f, indent=1)
@@ -200,6 +223,8 @@ jobs:
               f.write("\n".join(smali_classes) + "\n")
           with open("failed-classes.txt", "w") as f:
               f.write("\n".join(failed) + "\n")
+          with open("synthetic-inline.txt", "w") as f:
+              f.write("\n".join(synthetic_inline) + "\n")
           with open("degraded-classes.txt", "w") as f:
               f.write("\n".join(degraded) + "\n")
           print(json.dumps({k: manifest[k] for k in manifest if k != "packages"}, indent=1))
@@ -227,6 +252,7 @@ jobs:
             manifest.json
             all-classes.txt
             failed-classes.txt
+            synthetic-inline.txt
             degraded-classes.txt
             failed-smali/
             baksmali-status.txt
