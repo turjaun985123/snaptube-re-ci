@@ -126,11 +126,25 @@ jobs:
           java_set = set(java_files)
           java_count = len(java_files)
 
-          def java_rel(cls):
-              return top_level(cls).replace(".", "/") + ".java"
+          # JADX output quirks that must be normalised before diffing:
+          #  - it renames some packages with a pNNN prefix (retrofit2 ->
+          #    p000retrofit2) when a package name collides with a class,
+          #  - it sometimes emits inner classes as separate $ files.
+          # So compare at TOP-LEVEL after stripping any pNNN prefix from
+          # the first package segment of the java-side names.
+          def norm_first_segment(dotted):
+              parts = dotted.split(".")
+              parts[0] = re.sub(r"^p\d{3}", "", parts[0])
+              return ".".join(parts)
 
-          failed = sorted({c for c in smali_classes if java_rel(c) not in java_set})
-          failed_top = sorted({top_level(c) for c in failed})
+          java_top_set = set()
+          for rel in java_files:
+              dotted = rel[:-len(".java")].replace("/", ".")
+              java_top_set.add(top_level(norm_first_segment(dotted)))
+
+          failed_top = sorted({top_level(c) for c in smali_classes
+                               if top_level(c) not in java_top_set})
+          failed = sorted({c for c in smali_classes if top_level(c) in set(failed_top)})
 
           # Degraded: file exists but carries JADX error markers
           degraded = []
@@ -178,6 +192,7 @@ jobs:
               "failed_class_entries_incl_inners": failed,
               "failed_smali_files_deposited": copied,
               "degraded_classes_with_error_markers": degraded,
+              "accounting_method": "failed = baksmali top-level classes with no JADX .java after normalising JADX quirks (pNNN package-rename prefixes stripped from the first package segment; inner classes compared at top level, since JADX emits some inners as separate $ files). Degraded = .java present but carrying JADX ERROR / decompile-incorrect markers in its first 200 KB.",
           }
           with open("manifest.json", "w") as f:
               json.dump(manifest, f, indent=1)
