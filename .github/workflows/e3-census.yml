@@ -1,0 +1,53 @@
+name: E3 network + protocol census (Phase 3)
+
+# Phase-3 workstream E3: whole-app network census + proto schema extraction.
+# Decompiles all 6 dex with JADX (pinned 1.5.7, same as D1), then runs
+# scripts/e3_census.py over the full source tree. Static only; no network
+# requests to any app host (only the JADX download from GitHub).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Download JADX 1.5.7
+        run: |
+          set -euo pipefail
+          curl -L -o /tmp/jadx.zip "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip"
+          mkdir -p ~/jadx && unzip -q -o /tmp/jadx.zip -d ~/jadx
+          chmod +x ~/jadx/bin/jadx && ~/jadx/bin/jadx --version
+      - name: JADX decompile all 6 dex
+        run: |
+          set -uo pipefail
+          mkdir -p out logs
+          for dex in classes classes2 classes3 classes4 classes5 classes6; do
+            echo "== $dex =="
+            ~/jadx/bin/jadx --no-res --show-bad-code --rename-flags none --threads-count 4 \
+              -d "out/$dex" "apk-dex/$dex.dex" > "logs/$dex.log" 2>&1 || echo "jadx $dex exit $?"
+            find "out/$dex" -name '*.java' | wc -l
+          done
+      - name: Run E3 census
+        run: |
+          set -euo pipefail
+          python3 scripts/e3_census.py
+          ls -la e3-out e3-out/protos && wc -l e3-out/*.tsv
+      - name: Upload E3 census artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: e3-census
+          path: |
+            e3-out/
+            logs/
+          if-no-files-found: error
+          retention-days: 30
