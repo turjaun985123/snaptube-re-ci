@@ -184,10 +184,51 @@ def smali_analysis():
         for h in lst[:30]: w(f"   {h}")
     w()
 
+
+def v2_proofs():
+    w("== V2 PROOFS ==")
+    # dic: XOR with repeating key "dic" (per com/pgl/ssdk/af.java a(byte[],int,byte[]))
+    data = open("apk-res/assets/dic", "rb").read()
+    key = b"dic"
+    dec = bytes(b ^ key[i % 3] for i, b in enumerate(data))
+    w(f"dic XOR('dic') decode: first64={dec[:64].hex()}")
+    w(f"dic decoded magic ascii: {dec[:20]!r}")
+    w(f"dic decoded entropy: {entropy(dec):.3f}; printable runs>=6: {printable_runs(dec, 6)[:25]}")
+    if dec[:4] == b"\x7fELF":
+        ei_class, ei_data = dec[4], dec[5]
+        e_type, e_machine = struct.unpack_from("<HH", dec, 16)
+        w(f"dic decoded = ELF: class={ei_class} data={ei_data} type={e_type} machine={e_machine} (62=x86-64, 183=AArch64, 40=ARM)")
+    # getpo field2 payload: try standard + urlsafe b64
+    g = open("apk-res/assets/youtube/getpo_precoded", "rb").read()
+    tag, p = read_varint(g, 0)
+    v, p = read_varint(g, p)
+    tag2, p = read_varint(g, p)
+    ln, p = read_varint(g, p)
+    payload = g[p:p+ln]
+    w(f"getpo hdr: field1 varint={v}; field2 len={ln}")
+    for label, fn in [("std", base64.b64decode), ("urlsafe", base64.urlsafe_b64decode)]:
+        try:
+            d = fn(payload + b"=" * (-len(payload) % 4))
+            w(f"getpo field2 {label} b64 decode OK: {len(d)} bytes entropy={entropy(d):.3f} first32={d[:32].hex()}")
+        except Exception as e:
+            w(f"getpo field2 {label} b64 decode FAIL: {e}")
+    w()
+
+PATTERNS.update({
+    "room-prepackaged": re.compile(r'createFromAsset|createFromFile|createFromInputStream'),
+    "clean_app_junk-raw": re.compile(r'clean_app_junk'),
+    "fq4-refs": re.compile(r'Lo/fq4;'),
+    "abstracthttprequestbuilder-refs": re.compile(r'AbstractHttpRequestBuilder'),
+    "mo0-refs": re.compile(r'Lo/mo0;'),
+    "hea-refs": re.compile(r'Lo/hea;'),
+    "z26-refs": re.compile(r'Lo/z26;'),
+})
+
 if __name__ == "__main__":
     analyze_asset("apk-res/assets/dic", "dic")
     analyze_asset("apk-res/assets/youtube/getpo_precoded", "youtube/getpo_precoded")
     dex_analysis()
+    v2_proofs()
     smali_analysis()
     w("DONE")
     log.close()
