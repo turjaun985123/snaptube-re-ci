@@ -1,0 +1,114 @@
+name: E2b residue retry (6 still-failed classes)
+
+# Second, targeted attempt on the 6 classes that resisted Vineflower+CFR in
+# recovery-e2 run 47393094360. Routes per class:
+#  1. baksmali the dex and deposit the class's own smali (top-level + inners)
+#     -- D1's failed-smali deposit only carried inners for these 6.
+#  2. JADX 1.5.7 --single-class (batch JADX failed on them; single-class
+#     mode sometimes succeeds).
+#  3. smali-assemble the class's smali into a mini dex -> dex2jar ->
+#     Vineflower 1.11.1 + CFR 0.152 (for the 3 classes dex2jar dropped from
+#     the full dex: the two lifecycle R classes and AppSetIdAndScope).
+# All pinned, all on CI.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    name: Retry ${{ matrix.dex }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dex: classes
+            classes: "androidx.lifecycle.runtime.R androidx.lifecycle.viewmodel.R"
+          - dex: classes2
+            classes: "com.bytedance.sdk.openadsdk.core.settings.AppSetIdAndScope com.dayuwuxian.clean.bean.PhotoResultModel com.dayuwuxian.clean.ui.large.LargeFiles"
+          - dex: classes4
+            classes: "com.snaptube.ads.AdxWebChromeClientUtil"
+    env:
+      DEX: ${{ matrix.dex }}
+      CLASSES: ${{ matrix.classes }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download pinned tools
+        run: |
+          set -euo pipefail
+          mkdir -p tools logs
+          curl -L -o /tmp/jadx.zip "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip"
+          mkdir -p ~/jadx && unzip -q -o /tmp/jadx.zip -d ~/jadx && chmod +x ~/jadx/bin/jadx
+          curl -L -o tools/baksmali.jar "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar"
+          curl -L -o tools/smali.jar "https://repo1.maven.org/maven2/org/smali/smali/2.5.2/smali-2.5.2.jar"
+          curl -L -o tools/vineflower.jar "https://github.com/Vineflower/vineflower/releases/download/1.11.1/vineflower-1.11.1.jar"
+          curl -L -o tools/cfr.jar "https://github.com/leibnitz27/cfr/releases/download/0.152/cfr-0.152.jar"
+          curl -L -o /tmp/dex-tools.zip "https://github.com/pxb1988/dex2jar/releases/download/v2.4/dex-tools-v2.4.zip"
+          mkdir -p tools/dex2jar && unzip -q -o /tmp/dex-tools.zip -d tools/dex2jar
+          ~/jadx/bin/jadx --version; java -jar tools/baksmali.jar --help >/dev/null 2>&1 && echo baksmali-ok
+
+      - name: Baksmali + deposit target smali (top-level + inners)
+        run: |
+          set -uo pipefail
+          java -jar tools/baksmali.jar disassemble "apk-dex/${DEX}.dex" -o smali-all > "logs/${DEX}.baksmali.log" 2>&1 || true
+          mkdir -p out-smali
+          for c in $CLASSES; do
+            p=$(echo "$c" | tr '.' '/')
+            for f in smali-all/"$p".smali smali-all/"$p"\$*.smali; do
+              [ -f "$f" ] && mkdir -p "out-smali/$(dirname "$f" | sed 's|^smali-all/||')" && cp "$f" "out-smali/${f#smali-all/}" && echo "deposited $f"
+            done
+          done
+          find out-smali -type f | sort
+
+      - name: JADX single-class attempt
+        run: |
+          set -uo pipefail
+          mkdir -p jadx-single
+          for c in $CLASSES; do
+            safe=$(echo "$c" | tr '.' '_')
+            ~/jadx/bin/jadx --no-res --rename-flags none --single-class "$c" -d "jadx-single/$safe" "apk-dex/${DEX}.dex" > "logs/${DEX}.jadx-single.$safe.log" 2>&1 || echo "jadx single exit $? for $c"
+            find "jadx-single/$safe" -name '*.java' 2>/dev/null
+          done
+
+      - name: smali-assemble -> dex2jar -> Vineflower/CFR attempt
+        run: |
+          set -uo pipefail
+          D2J=$(find tools/dex2jar -name 'd2j-dex2jar.sh' | head -1)
+          mkdir -p vf2 cfr2
+          for c in $CLASSES; do
+            safe=$(echo "$c" | tr '.' '_')
+            p=$(echo "$c" | tr '.' '/')
+            files=$(ls smali-all/"$p".smali smali-all/"$p"\$*.smali 2>/dev/null)
+            [ -z "$files" ] && { echo "no smali for $c"; continue; }
+            java -jar tools/smali.jar assemble $files -o "single-$safe.dex" > "logs/${DEX}.smali-asm.$safe.log" 2>&1 || { echo "smali assemble failed for $c"; continue; }
+            bash "$D2J" -f -o "single-$safe.jar" "single-$safe.dex" > "logs/${DEX}.d2j-single.$safe.log" 2>&1 || echo "d2j exit $? for $c"
+            [ -f "single-$safe.jar" ] || continue
+            mkdir -p "vf2/$safe" "cfr2/$safe"
+            java -jar tools/vineflower.jar "single-$safe.jar" "vf2/$safe" > "logs/${DEX}.vf-single.$safe.log" 2>&1 || echo "vf exit $? for $c"
+            java -jar tools/cfr.jar "single-$safe.jar" --outputdir "cfr2/$safe" --silent true > "logs/${DEX}.cfr-single.$safe.log" 2>&1 || echo "cfr exit $? for $c"
+            find "vf2/$safe" "cfr2/$safe" -name '*.java' 2>/dev/null
+          done
+
+      - name: Upload residue-retry artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovery-e2b-${{ matrix.dex }}
+          path: |
+            out-smali/
+            jadx-single/
+            vf2/
+            cfr2/
+            logs/
+          if-no-files-found: error
+          retention-days: 30
