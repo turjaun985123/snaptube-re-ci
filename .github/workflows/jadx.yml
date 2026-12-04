@@ -100,7 +100,7 @@ jobs:
           # Obfuscated UMP part-dispatcher classes (EXTRACTOR-RE §5.4):
           # the o.* root package is far too large to copy wholesale, so
           # pull exactly the dispatcher/session-state classes + inners.
-          for cls in znc vd7 iz1 t2d z8b jh3 db6 qh8 eg1 ne8 oe8 yf5 g49 uv6 qv6 ch3 fh5 n5c bi2 ci2 sp4 fb6 xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 p5c jf2 ck8 lj3 i42 ii8 oi8 hi8 p00 c8b jw5 h3a zka f52 z7b h1d yca g0c ps7 s65 tea pob d37 t27 un4 o5c y9a ef4 c1d ff4 lz4 nt4 hh5 qw4 zf5 xr5 kg4 iq ; do
+          for cls in znc vd7 iz1 t2d z8b jh3 db6 qh8 eg1 ne8 oe8 yf5 g49 uv6 qv6 ch3 fh5 n5c bi2 ci2 sp4 fb6 xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 p5c jf2 ck8 lj3 i42 ii8 oi8 hi8 p00 c8b jw5 h3a zka f52 z7b h1d yca g0c ps7 s65 tea pob d37 t27 un4 o5c y9a ef4 c1d ff4 lz4 nt4 hh5 qw4 zf5 xr5 kg4 iq lu4 g75 ig4 jg4 cv ag5 bbb ; do
             for dexdir in out/*/; do
               srcdir="$dexdir/sources/o"
               if [ -d "$srcdir" ]; then
