@@ -94,7 +94,7 @@ jobs:
           # Obfuscated UMP part-dispatcher classes (EXTRACTOR-RE §5.4):
           # the o.* root package is far too large to copy wholesale, so
           # pull exactly the dispatcher/session-state classes + inners.
-          for cls in xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 p5c jf2 ck8 lj3 i42 ii8 oi8 hi8 p00 ; do
+          for cls in xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 p5c jf2 ck8 lj3 i42 ii8 oi8 hi8 p00 c8b jw5 h3a zka f52 z7b h1d yca g0c ps7 s65 tea pob d37 t27 un4 o5c y9a ef4 c1d ff4 lz4 nt4 hh5 qw4 ; do
             for dexdir in out/*/; do
               srcdir="$dexdir/sources/o"
               if [ -d "$srcdir" ]; then
@@ -159,6 +159,22 @@ jobs:
             grep -n "MessageDigest\|Certificate\|Signature" out/*/sources/o/ck8.java out/*/sources/o/lj3.java 2>/dev/null | sort || true
             echo "== TEAM-B VERIFIER: DEFAULT_LOADING_CHECK_INTERVAL_BYTES value =="
             grep -rn "DEFAULT_LOADING_CHECK_INTERVAL_BYTES =" out/*/sources/com/mbridge 2>/dev/null | head -5 || true
+            echo "== A1: SiteInjectCode field/constant names =="
+            grep -n "public static\|static final\|SiteInjectCode" out/*/sources/com/snaptube/extractor/pluginlib/sites/resources/SiteInjectCode.java 2>/dev/null | head -200 || true
+            echo "== A1: SiteInjectCode references from o.* extractors =="
+            grep -rn "SiteInjectCode" out/*/sources/o/*.java 2>/dev/null | sort || true
+            for cls in c8b jw5 h3a zka f52 z7b h1d yca g0c ps7 s65 tea pob d37 t27 un4 o5c y9a ef4 c1d ff4 ; do
+              echo "== A1 extractor o.$cls : class decl / extends / implements =="
+              grep -n "class $cls\|extends \|implements " out/*/sources/o/$cls.java 2>/dev/null | head -20 || true
+              echo "== A1 extractor o.$cls : string literals (hosts/domains/urls) =="
+              grep -oE '"[^"]{2,200}"' out/*/sources/o/$cls.java 2>/dev/null | sort -u | head -120 || true
+              echo "== A1 extractor o.$cls : SiteInjectCode refs =="
+              grep -n "SiteInjectCode" out/*/sources/o/$cls.java 2>/dev/null || true
+            done
+            echo "== A1: un4 full string literals =="
+            grep -oE '"[^"]{2,200}"' out/*/sources/o/un4.java 2>/dev/null | sort -u | head -100 || true
+            echo "== A1: PluginProvider registry order =="
+            grep -n "getExtractor\|new \|un4\." out/*/sources/com/snaptube/extractor/pluginlib/PluginProvider.java 2>/dev/null | head -120 || true
           } > evidence-greps.txt 2>&1 || true
           cat evidence-greps.txt
           find filtered -name '*.java' | sort > filtered-classes.txt
