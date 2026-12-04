@@ -1,0 +1,376 @@
+name: Call graph (Phase-3 E6)
+
+# Phase-3 workstream E6: build the app-own-code call graph from a fresh
+# full unfiltered JADX decompile of all 6 dex (same pinned JADX and
+# apk-dex inputs as full-dex.yml), then run a static Python parser over
+# the decompiled sources. Static only — nothing is executed.
+#
+# Scope: callers are app-own + vendor-own classes per doc 12's census
+# (com.snaptube.*, com.snaptubeapp.*, com.wandoujia.*, com.dayuwuxian.*,
+# com.dywx.*, snap.clean.*, com.phoenix.*, com.mobiuspace.*, o.*, plus
+# vendor-own com.youtube.*, com.snappea.*, android.widget.*). SDK-library
+# classes may appear as callees but are never expanded as callers.
+#
+# Edges are derived from method-invocation references in the decompiled
+# sources: static/type invocations (Type.method(), fully-qualified
+# chains), constructor invocations (new Type()), and instance invocations
+# whose receiver's declared type is recovered from a local/field/parameter
+# declaration in the same file. See stats.json "method" for limits.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  call-graph:
+    name: Decompile all dex + build call graph
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download JADX (pinned v1.5.7 — same as full-dex.yml)
+        run: |
+          set -euo pipefail
+          curl -L -o /tmp/jadx.zip "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip"
+          mkdir -p ~/jadx && unzip -q -o /tmp/jadx.zip -d ~/jadx
+          chmod +x ~/jadx/bin/jadx
+          ~/jadx/bin/jadx --version
+
+      - name: JADX full unfiltered decompile (all 6 dex)
+        run: |
+          set -uo pipefail
+          mkdir -p src logs
+          for dex in classes classes2 classes3 classes4 classes5 classes6; do
+            echo "=== $dex ==="
+            ~/jadx/bin/jadx --no-res --show-bad-code --rename-flags none --threads-count 4 \
+              -d "src/$dex" "apk-dex/$dex.dex" > "logs/$dex.jadx.log" 2>&1 || \
+              echo "jadx $dex exit: $? (3 = finished with errors — expected)"
+            find "src/$dex" -name '*.java' | wc -l
+          done
+
+      - name: Build call graph
+        run: |
+          set -euo pipefail
+          python3 - << 'PYEOF'
+          import os, re, json, collections
+
+          DEXES = ["classes", "classes2", "classes3", "classes4", "classes5", "classes6"]
+          SRC = "src"
+          OUT = "out-graph"
+          os.makedirs(OUT, exist_ok=True)
+
+          IDENTIFIED_O = set("a22,a39,a7c,a99,ag5,as4,b2d,b71,b75,b85,bbb,bc3,bi2,bj,bl,bn1,bqa,btc,c1d,c46,c8b,c8d,ch3,ch4,ci2,cj3,ck8,cv,d,d37,d7b,db6,dj2,dj3,dqa,dqb,ds,dua,dy9,e86,ef4,eg1,esb,f2b,f52,fb6,ff4,fh5,fq1,g0c,g0d,g2a,g3d,g49,g75,go6,gu4,h1d,h3a,h90,hh5,ho0,ho6,hp,hs4,i42,ib3,ig4,ih3,ii,ii8,iq,iwb,iz1,j10,j28,jf2,jg4,jm,jw5,kg4,kj3,kl0,l13,l42,l5c,l9d,lj3,ln6,lu4,lw9,lz4,m02,m15,mg0,mk8,mr2,mr4,mw4,n15,n5c,n63,ne8,nr7,nt4,o02,o1b,o5c,o79,oe8,oi8,oi9,p02,p05,p09,p5c,pb9,pk8,pob,ps7,pt,pt4,q38,qh8,qk8,qv6,qw4,r9d,rca,ri9,rk0,rk2,ro7,rqb,ry0,s02,s2a,s65,s79,si9,sn0,snc,sp4,sqb,sr4,su7,sy7,t02,t27,t2a,t2d,t3c,t95,tea,tmc,tu7,u6b,uj6,un4,urb,uu4,uv6,uv9,uy4,v2b,v6b,v8b,v95,vd7,vi7,vi9,vl3,vqb,vs1,vu7,vy4,wh1,wi6,wj6,wl3,wm,wp2,wq,wr2,x6d,xg5,xi9,xp4,xr5,xrb,xz9,y3d,y9a,yca,yf5,yj6,ymc,yr4,z7b,zf5,zj8,zka,znc,zv6".split(","))
+
+          APP_PREFIXES = ("com.snaptube.", "com.snaptubeapp.", "com.wandoujia.",
+                          "com.dayuwuxian.", "com.phoenix.", "com.mobiuspace.")
+          VENDOR_PREFIXES = ("com.dywx.", "snap.clean.", "com.youtube.",
+                             "com.snappea.", "android.widget.")
+          UNIDENT_PREFIXES = ("com.example.", "com.stumbler.", "com.youtubeapi.")
+
+          def category(fqcn):
+              if fqcn.startswith("o."):
+                  return "app-own"
+              if fqcn.startswith(APP_PREFIXES):
+                  return "app-own"
+              if fqcn.startswith(VENDOR_PREFIXES):
+                  return "vendor-own"
+              if fqcn.startswith(UNIDENT_PREFIXES):
+                  return "unidentified"
+              return "sdk"
+
+          def in_scope(fqcn):
+              return category(fqcn) in ("app-own", "vendor-own")
+
+          def norm_first_segment(dotted):
+              parts = dotted.split(".")
+              parts[0] = re.sub(r"^p\d{3}", "", parts[0])
+              return ".".join(parts)
+
+          # ---- global class index from file paths (all dex) ----
+          fqcn_to_path = {}
+          duplicates = 0
+          for dex in DEXES:
+              root = os.path.join(SRC, dex, "sources")
+              if not os.path.isdir(root):
+                  continue
+              for dirpath, _, files in os.walk(root):
+                  for fn in files:
+                      if fn.endswith(".java"):
+                          rel = os.path.relpath(os.path.join(dirpath, fn), root)
+                          dotted = norm_first_segment(rel[:-len(".java")].replace("/", "."))
+                          dotted = dotted.split("$")[0]
+                          if dotted in fqcn_to_path:
+                              duplicates += 1
+                          else:
+                              fqcn_to_path[dotted] = os.path.join(dirpath, fn)
+          all_classes = set(fqcn_to_path)
+          by_simple = collections.defaultdict(set)
+          for c in all_classes:
+              by_simple[c.rsplit(".", 1)[-1]].add(c)
+          print(f"global classes: {len(all_classes)} (dup paths skipped: {duplicates})")
+
+          strip_re = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'", re.S)
+          import_re = re.compile(r"^\s*import\s+(?:static\s+)?([\w.]+)(?:\.\*)?\s*;", re.M)
+          pkg_re = re.compile(r"^\s*package\s+([\w.]+)\s*;", re.M)
+          chain_re = re.compile(r"([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)\s*\(")
+          new_re = re.compile(r"\bnew\s+([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\(")
+          decl_var_re = re.compile(
+              r"\b([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:<[^;{}()]*>)?(?:\[\])?)"
+              r"\s+([a-zA-Z_$][\w$]*)\s*(?=[=;,\)]|:)")
+          method_decl_re = re.compile(
+              r"^\s*(?:@[\w.]+(?:\([^)]*\))?\s+)*"
+              r"(?:(?:public|private|protected|static|final|abstract|synchronized|native|default|strictfp)\s+){0,4}"
+              r"(?:<[\w$., ?\[\]]+>\s+)?"
+              r"(?:[\w$.<>\[\],?]+\s+)?"
+              r"(\w+)\s*\([^;{}]*\)\s*(?:throws\s+[\w$., ]+)?(\{)?\s*$")
+          KEYWORDS = {"if", "for", "while", "switch", "catch", "return", "new",
+                      "throw", "synchronized", "assert", "else", "do", "case"}
+
+          def resolve(dotted, imports, package):
+              # longest prefix that is a known class
+              parts = dotted.split(".")
+              for i in range(len(parts), 0, -1):
+                  cand = ".".join(parts[:i])
+                  if cand in all_classes:
+                      return cand, parts[i:]
+              return None, parts
+
+          def resolve_simple(name, imports, package):
+              if name in imports:
+                  c = imports[name].split("$")[0]
+                  if c in all_classes:
+                      return c
+              if package:
+                  cand = package + "." + name
+                  if cand in all_classes:
+                      return cand
+              return None
+
+          # edges[(caller, callee)] = [count, set(callee_methods), set(caller_methods)]
+          edges = collections.defaultdict(lambda: [0, set(), set()])
+          unresolved_sites = 0
+          self_invocations = 0
+          caller_files = 0
+          total_files = 0
+
+          caller_classes = sorted(c for c in all_classes if in_scope(c))
+          print(f"in-scope caller classes: {len(caller_classes)}")
+          for caller in caller_classes:
+              path = fqcn_to_path[caller]
+              total_files += 1
+              try:
+                  with open(path, errors="ignore") as fh:
+                      raw = fh.read()
+              except OSError:
+                  continue
+              caller_files += 1
+              m = pkg_re.search(raw)
+              package = m.group(1) if m else (caller.rsplit(".", 1)[0] if "." in caller else "")
+              imports = {}
+              for im in import_re.finditer(raw):
+                  fq = im.group(1)
+                  imports[fq.rsplit(".", 1)[-1]] = fq
+              text = strip_re.sub(" ", raw)
+              # variable -> declared type (file-wide, first pass)
+              varmap = {}
+              for vm in decl_var_re.finditer(text):
+                  tname, vname = vm.group(1), vm.group(2)
+                  if vname in KEYWORDS or tname in KEYWORDS:
+                      continue
+                  base = tname.split("<")[0].rstrip("[]")
+                  tgt = None
+                  if "." in base:
+                      tgt, rest = resolve(base, imports, package)
+                  else:
+                      tgt = resolve_simple(base, imports, package)
+                  if tgt:
+                      varmap[vname] = tgt
+              # line scan with a brace-stack for the enclosing method name
+              depth = 0
+              stack = []  # (method_name, depth_after_open)
+              pending = None
+              for line in text.splitlines():
+                  while stack and depth < stack[-1][1]:
+                      stack.pop()
+                  current_method = stack[-1][0] if stack else ""
+                  stripped = line.strip()
+                  if pending and stripped == "{":
+                      stack.append((pending, depth + 1))
+                      pending = None
+                  dm = method_decl_re.match(line)
+                  is_decl = False
+                  if dm and dm.group(1) not in KEYWORDS:
+                      is_decl = True
+                      if "{" in line:
+                          stack.append((dm.group(1), depth + line.count("{") - line.count("}")))
+                          current_method = dm.group(1)
+                      elif stripped.endswith(")"):
+                          pending = dm.group(1)
+                  if not is_decl:
+                      for cm in chain_re.finditer(line):
+                          chain = cm.group(1)
+                          parts = chain.split(".")
+                          tgt, rest = resolve(chain, imports, package)
+                          method = None
+                          if tgt and len(rest) == 1:
+                              method = rest[0]
+                          elif len(parts) >= 2:
+                              recv = varmap.get(parts[0])
+                              if recv and len(parts) == 2:
+                                  tgt, method = recv, parts[1]
+                              else:
+                                  t2 = resolve_simple(parts[0], imports, package)
+                                  if t2 and len(parts) == 2:
+                                      tgt, method = t2, parts[1]
+                          if tgt and method:
+                              if tgt == caller:
+                                  self_invocations += 1
+                              else:
+                                  e = edges[(caller, tgt)]
+                                  e[0] += 1
+                                  e[1].add(method)
+                                  if current_method:
+                                      e[2].add(current_method)
+                          else:
+                              unresolved_sites += 1
+                      for nm in new_re.finditer(line):
+                          tname = nm.group(1)
+                          tgt = None
+                          if "." in tname:
+                              tgt, rest = resolve(tname, imports, package)
+                          else:
+                              tgt = resolve_simple(tname, imports, package)
+                          if tgt:
+                              if tgt == caller:
+                                  self_invocations += 1
+                              else:
+                                  e = edges[(caller, tgt)]
+                                  e[0] += 1
+                                  e[1].add("<init>")
+                                  if current_method:
+                                      e[2].add(current_method)
+                          else:
+                              unresolved_sites += 1
+                  depth += line.count("{") - line.count("}")
+
+          # ---- write full edge list (in-scope callers, any resolved callee) ----
+          def cap(s, n=24):
+              s = sorted(s)
+              return ",".join(s[:n]) + (f",+{len(s)-n}more" if len(s) > n else "")
+
+          all_edge_rows = []
+          for (caller, callee), (cnt, cmethods, callers) in sorted(edges.items()):
+              all_edge_rows.append((caller, callee, category(callee), cnt,
+                                    cap(cmethods), cap(callers)))
+          with open(os.path.join(OUT, "call-graph.tsv"), "w") as fh:
+              fh.write("caller\tcallee\tcallee_category\tinvocations\tcallee_methods\tcaller_methods_heuristic\n")
+              for r in all_edge_rows:
+                  fh.write("\t".join(str(x) for x in r) + "\n")
+
+          own_edges = [r for r in all_edge_rows if in_scope(r[1])]
+          with open(os.path.join(OUT, "call-graph-own.tsv"), "w") as fh:
+              fh.write("caller\tcallee\tcallee_category\tinvocations\tcallee_methods\tcaller_methods_heuristic\n")
+              for r in own_edges:
+                  fh.write("\t".join(str(x) for x in r) + "\n")
+
+          # ---- node degrees on the own subgraph ----
+          indeg = collections.Counter(); outdeg = collections.Counter()
+          win = collections.Counter(); wout = collections.Counter()
+          sdk_out = collections.Counter()
+          neighbours = collections.defaultdict(set)
+          for (caller, callee), (cnt, _, _) in edges.items():
+              if in_scope(callee):
+                  outdeg[caller] += 1; indeg[callee] += 1
+                  wout[caller] += cnt; win[callee] += cnt
+                  neighbours[caller].add(callee); neighbours[callee].add(caller)
+              else:
+                  sdk_out[caller] += 1
+          node_rows = []
+          for c in sorted(all_classes):
+              if not in_scope(c):
+                  continue
+              simple = c.rsplit(".", 1)[-1]
+              ident = "yes" if (c.startswith("o.") and simple in IDENTIFIED_O) else ""
+              node_rows.append((c, category(c), indeg.get(c, 0), outdeg.get(c, 0),
+                                win.get(c, 0), wout.get(c, 0), sdk_out.get(c, 0), ident))
+          with open(os.path.join(OUT, "nodes.tsv"), "w") as fh:
+              fh.write("class\tcategory\tin_degree_own\tout_degree_own\tweighted_in\tweighted_out\tout_edges_to_sdk\tidentified_o204\n")
+              for r in node_rows:
+                  fh.write("\t".join(str(x) for x in r) + "\n")
+
+          top_in = sorted(node_rows, key=lambda r: -r[2])[:25]
+          top_out = sorted(node_rows, key=lambda r: -r[3])[:25]
+          top_win = sorted(node_rows, key=lambda r: -r[4])[:25]
+          with open(os.path.join(OUT, "hubs.tsv"), "w") as fh:
+              fh.write("rank_by\tclass\tcategory\tin_degree_own\tout_degree_own\tweighted_in\tweighted_out\n")
+              for tag, rows, _k in (("in_degree", top_in, 2), ("out_degree", top_out, 3), ("weighted_in", top_win, 4)):
+                  for r in rows:
+                      fh.write(f"{tag}\t{r[0]}\t{r[1]}\t{r[2]}\t{r[3]}\t{r[4]}\t{r[5]}\n")
+
+          # ---- identified o.* connectivity ----
+          ident_rows = []
+          ident_set = {"o." + n for n in IDENTIFIED_O}
+          unident_o_neighbours = set()
+          for c in sorted(ident_set):
+              ns = neighbours.get(c, set())
+              n_ident = len([x for x in ns if x in ident_set])
+              n_unident_o = len([x for x in ns if x.startswith("o.") and x not in ident_set])
+              n_named = len([x for x in ns if not x.startswith("o.")])
+              unident_o_neighbours |= {x for x in ns if x.startswith("o.") and x not in ident_set}
+              top_nb = sorted(ns, key=lambda x: -(win.get(x, 0) + wout.get(x, 0)))[:8]
+              ident_rows.append((c, indeg.get(c, 0), outdeg.get(c, 0), len(ns),
+                                 n_ident, n_unident_o, n_named, ",".join(top_nb)))
+          with open(os.path.join(OUT, "identified-o.tsv"), "w") as fh:
+              fh.write("class\tin_degree_own\tout_degree_own\tdistinct_neighbours\tneighbours_identified_o\tneighbours_unidentified_o\tneighbours_named_in_scope\ttop_neighbours\n")
+              for r in ident_rows:
+                  fh.write("\t".join(str(x) for x in r) + "\n")
+
+          own_nodes = {r[0] for r in node_rows if r[2] or r[3]}
+          o_classes = [c for c in all_classes if c.startswith("o.")]
+          stats = {
+              "method": "Static parse of a fresh JADX 1.5.7 full decompile (all 6 dex, --rename-flags none). Comments and string/char literals stripped before scanning (so reflective Class.forName-style references carried only in strings are NOT captured). Per in-scope caller file: imports and the file's own package resolve simple type names; fully-qualified dotted chains resolve by longest prefix against the global class index built from file paths; instance calls resolve through a file-wide variable->declared-type map built from local/field/parameter declarations. Constructor calls (new Type()) count as invocations of <init>. Self-edges (caller == callee) are excluded and counted separately. caller_methods is a brace-stack heuristic over method declarations and may be empty or approximate for multi-line signatures, lambdas and anonymous classes. Dynamic dispatch is not modelled: an edge names the declared/static type, not the runtime implementation. JADX artefacts (bridge/synthetic methods inlined into hosts, degraded files) propagate into the graph.",
+              "global_classes_indexed": len(all_classes),
+              "duplicate_fqcn_paths_skipped": duplicates,
+              "in_scope_classes": len(caller_classes),
+              "in_scope_files_parsed": caller_files,
+              "o_classes_indexed": len(o_classes),
+              "edges_all_resolved_callees": len(all_edge_rows),
+              "invocations_all": sum(r[3] for r in all_edge_rows),
+              "edges_own_subgraph": len(own_edges),
+              "invocations_own_subgraph": sum(r[3] for r in own_edges),
+              "nodes_in_own_subgraph_with_any_edge": len(own_nodes),
+              "in_scope_classes_isolated_in_own_subgraph": len(caller_classes) - len(own_nodes),
+              "self_invocations_excluded": self_invocations,
+              "unresolved_invocation_sites": unresolved_sites,
+              "edges_to_sdk_callees": len(all_edge_rows) - len(own_edges),
+              "identified_o204_total": len(IDENTIFIED_O),
+              "identified_o204_with_any_own_edge": len([r for r in ident_rows if r[3] > 0]),
+              "distinct_unidentified_o_classes_adjacent_to_identified": len(unident_o_neighbours),
+              "top_in_degree": [[r[0], r[2]] for r in top_in[:10]],
+              "top_out_degree": [[r[0], r[3]] for r in top_out[:10]],
+              "top_weighted_in": [[r[0], r[4]] for r in top_win[:10]],
+          }
+          with open(os.path.join(OUT, "stats.json"), "w") as fh:
+              json.dump(stats, fh, indent=1)
+          print(json.dumps(stats, indent=1))
+          PYEOF
+          ls -la out-graph/
+
+      - name: Upload call graph outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: call-graph-e6
+          path: |
+            out-graph/
+            logs/
+          if-no-files-found: error
+          retention-days: 90
