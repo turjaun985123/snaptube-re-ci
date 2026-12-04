@@ -189,6 +189,22 @@ def split_types(clause):
     clause = re.sub(r'<[^>]*>', '', clause)  # shallow generics strip (nested generics rare in decl)
     return [t.strip() for t in clause.split(',') if t.strip()]
 
+STOP_TOKENS = {'bad'}
+PREV_CTX = re.compile(r'(new|instanceof|extends|implements|\(|,|<|return|throw)\s*$')
+NEXT_CTX = re.compile(r'^(\s*\.\s*\w|\s*\(|\s*\[|\s*<|\s+[a-z_]\w*\s*(=|;|,|\)|\())')
+
+def ctx_matches(tok_re, code):
+    """Tokens of tok_re that occur in a type-usage context."""
+    out = set()
+    if tok_re is None:
+        return out
+    for m in tok_re.finditer(code):
+        prev = code[max(0, m.start() - 14):m.start()]
+        nxt = code[m.end():m.end() + 24]
+        if PREV_CTX.search(prev) or NEXT_CTX.match(nxt):
+            out.add(m.group(1))
+    return out
+
 def strip_code(text):
     text = re.sub(r'/\*.*?\*/', ' ', text, flags=re.S)
     text = re.sub(r'//[^\n]*', ' ', text)
@@ -210,7 +226,7 @@ def main():
     with open(args.allnames) as f:
         for line in f:
             line = line.strip()
-            if line and '.' not in line:
+            if line and '.' not in line and len(line) >= 3 and line not in STOP_TOKENS:
                 all_names.add(line)
     all_tok_re = None
     if all_names:
@@ -231,9 +247,15 @@ def main():
             if len(parts) >= 4 and parts[0].startswith('o.'):
                 additions[parts[0][2:]] = (parts[1], parts[2], parts[3])
     known_all = known204 | set(additions)
+    # Neighbourhood matching: plain word-boundary matching false-positives on
+    # short names that collide with jadx local variables (o.d, o.ii, o.cv,
+    # exception vars like e1, ...). Only names of length >= 3 that are not
+    # English words are eligible, and a match counts only in a type-usage
+    # context (checked in ctx_matches).
+    known_eligible = {k for k in known_all if len(k) >= 3 and k not in STOP_TOKENS}
     known_tok_re = None
-    if known_all:
-        alt = '|'.join(sorted((re.escape(k) for k in known_all), key=len, reverse=True))
+    if known_eligible:
+        alt = '|'.join(sorted((re.escape(k) for k in known_eligible), key=len, reverse=True))
         known_tok_re = re.compile(r'\b(' + alt + r')\b')
 
     rows = []
@@ -276,8 +298,8 @@ def main():
             rrefs.setdefault(kind_r, set()).add(rname)
         pkgs = sorted(k for k, rx in PKG_RE.items() if rx.search(text))
         code = strip_code(text)
-        neighbours = sorted(set(known_tok_re.findall(code)) - {name}) if known_tok_re else []
-        o_refs_all = sorted(set(all_tok_re.findall(code)) - {name}) if all_tok_re else []
+        neighbours = sorted(ctx_matches(known_tok_re, code) - {name})
+        o_refs_all = sorted(ctx_matches(all_tok_re, code) - {name})
 
         # ---- verified rules
         tier, role, evid = 'UNIDENTIFIED', '', ''
