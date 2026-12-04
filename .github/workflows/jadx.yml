@@ -102,6 +102,12 @@ jobs:
             com/phoenix/download \
             com/snaptube/taskManager \
             com/wandoujia/download \
+            com/snaptube/ads \
+            com/snaptube/ad \
+            com/snaptube/ads_log_v2 \
+            com/snaptube/adLog \
+            com/snaptube/ads_vungle \
+            com/sensorsdata/analytics \
             com/sensorsdata/analytics/android/sdk/data/adapter ; do
             for dexdir in out/*/; do
               src="$dexdir/sources/$pkg"
@@ -330,6 +336,36 @@ jobs:
             grep -rn "retry\|Retry\|RETRY" out/*/sources/com/phoenix/download out/*/sources/com/snaptube/taskManager 2>/dev/null | sort | head -120 || true
             echo "== A12c: FcmService / onMessageReceived overrides in premium push =="
             grep -rn "onMessageReceived\|onNewToken" out/*/sources/com/snaptube/premium/push 2>/dev/null | sort | head -40 || true
+            echo "== A12d: vip_no_ad refs (full tree) =="
+            grep -rn "vip_no_ad\|vip_switch\|key.vip" out/*/sources 2>/dev/null | sort | head -80 || true
+            echo "== A12d: Config vip accessors r2/z6/s2 call sites (full tree) =="
+            grep -rn "Config\.r2()\|Config\.z6(\|Config\.s2()" out/*/sources 2>/dev/null | sort | head -120 || true
+            echo "== A12d: billing client refs (full tree) =="
+            grep -rln "com.android.billingclient\|BillingClient\|PurchasesUpdatedListener\|queryPurchasesAsync" out/*/sources 2>/dev/null | sort | head -40 || true
+            echo "== A12d: upgrade dialog / vip / premium surfaces in first-party trees =="
+            grep -rln "SHOW_UPGRADE_DIALOG\|UpgradeDialog\|vip_dialog\|VipDialog\|RemoveAd\|remove_ad\|no_ad\|NoAd" out/*/sources/com/snaptube out/*/sources/o 2>/dev/null | sort | head -80 || true
+            echo "== A12d: SensorsDataAPI usage outside the sensorsdata SDK tree =="
+            grep -rln "SensorsDataAPI" out/*/sources/com/snaptube out/*/sources/com/phoenix out/*/sources/com/dayuwuxian out/*/sources/o 2>/dev/null | sort | head -80 || true
+            echo "== A12d: SensorsData init / SAConfigOptions / serverUrl in first-party trees =="
+            grep -rn "SAConfigOptions\|SensorsDataAPI.startWithConfigOptions\|setServerUrl\|sensorsdata.*http\|sa_server\|server_url" out/*/sources/com/snaptube out/*/sources/o 2>/dev/null | sort | head -80 || true
+            echo "== A12d: FirebaseAnalytics / AppEventsLogger / Adjust / AppsFlyer refs in first-party trees =="
+            grep -rln "FirebaseAnalytics\|AppEventsLogger\|com.adjust.sdk\|AppsFlyerLib\|FirebaseRemoteConfig" out/*/sources/com/snaptube out/*/sources/o 2>/dev/null | sort | head -80 || true
+            echo "== A12d: ad SDK init refs in first-party trees (mbridge/mintegral/pangle/inmobi/vungle/pubnative/mopub/facebook ads) =="
+            grep -rln "MBridgeSDK\|Mintegral\|PangleSDK\|TTAdSdk\|InMobiSdk\|InmobiSdk\|VungleAds\|Vungle\b\|PubNative\|HyBid\|MoPub\|AudienceNetworkAds\|AdSettings" out/*/sources/com/snaptube 2>/dev/null | sort | head -120 || true
+            echo "== A12d: AdsPos enum / ad position literals in com.snaptube.ads.base =="
+            grep -n "public static final\|enum\|AdsPos" out/*/sources/com/snaptube/ads/base/AdsPos.java 2>/dev/null | head -120 || true
+            echo "== A12d: AdsOnlineConfig / AdsConfigV2 refs (full tree) =="
+            grep -rln "AdsOnlineConfig\|AdsConfigV2" out/*/sources/com/snaptube out/*/sources/o 2>/dev/null | sort | head -80 || true
+            echo "== A12d: GuardianManager refs (full tree) =="
+            grep -rln "GuardianManager\|GuardianUtils" out/*/sources/com/snaptube out/*/sources/o 2>/dev/null | sort | head -80 || true
+            echo "== A12d: track( calls in first-party premium/base trees (analytics facade hunt) =="
+            grep -rn "\.track(\|trackEvent\|SensorsDataAPI.sharedInstance" out/*/sources/com/snaptube/premium out/*/sources/com/snaptube/base out/*/sources/com/snaptube/dataadapter 2>/dev/null | sort | head -160 || true
+            echo "== A12d: behavior event-name literals in first-party trees =="
+            grep -rhoE '"behavior[/a-z0-9_]*"|"event\.[a-z0-9_]+"' out/*/sources/com/snaptube 2>/dev/null | sort -u | head -120 || true
+            echo "== A12d: udid / device id providers (dywx premium core) =="
+            grep -rln "UDIDProvider\|getUDID\|android_id\|ANDROID_ID" out/*/sources/com/snaptube out/*/sources/com/dayuwuxian 2>/dev/null | sort | head -80 || true
+            echo "== A12d: InstallAttributionReporter / attribution refs =="
+            grep -rln "InstallAttribution\|attribution\|referrer" out/*/sources/com/snaptube/premium/log out/*/sources/com/snaptube/premium/app 2>/dev/null | sort | head -60 || true
           } > evidence-greps.txt 2>&1 || true
           cat evidence-greps.txt
           find filtered -name '*.java' | sort > filtered-classes.txt
