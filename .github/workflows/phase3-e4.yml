@@ -135,7 +135,7 @@ jobs:
       - name: Fetch known Yoga release headers and diff symbol sets
         run: |
           set -uo pipefail
-          for tag in v2.0.0 v3.0.0 v3.1.0 v3.2.0 v4.0.0; do
+          for tag in v2.0.0 v3.0.0 v3.1.0 v3.2.0 v3.2.1 v3.2.2; do
             echo "=== $tag ==="
             mkdir -p "yout/$tag"
             # Fetch the tag's FULL public header set via its release tarball
