@@ -39,11 +39,10 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Download JADX (latest release)
+      - name: Download JADX (pinned v1.5.7 — no API lookup, rate-limit-proof)
         run: |
           set -euo pipefail
-          URL=$(curl -s https://api.github.com/repos/skylot/jadx/releases/latest \
-            | jq -r '.assets[] | select(.name | test("^jadx-[0-9.]+\\.zip$")) | .browser_download_url' | head -1)
+          URL="https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip"
           echo "JADX URL: $URL"
           curl -L -o /tmp/jadx.zip "$URL"
           mkdir -p ~/jadx && unzip -q -o /tmp/jadx.zip -d ~/jadx
