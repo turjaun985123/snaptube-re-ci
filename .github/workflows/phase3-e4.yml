@@ -151,6 +151,24 @@ jobs:
             echo "--- in $tag headers but NOT in binary:"; comm -13 yout/binary-yg-funcs.txt "yout/$tag-yg-funcs.txt" || true
           done
 
+      - name: Diff full sources across the 3.2 patch line
+        run: |
+          set -uo pipefail
+          for tag in v3.2.0 v3.2.1 v3.2.2; do
+            mkdir -p "/tmp/yoga-src-$tag" && tar -xzf "/tmp/yoga-$tag.tgz" -C "/tmp/yoga-src-$tag" --strip-components=1 2>/dev/null || true
+          done
+          {
+            echo "=== files differing v3.2.0 -> v3.2.1 ==="
+            diff -rq "/tmp/yoga-src-v3.2.0/yoga" "/tmp/yoga-src-v3.2.1/yoga" || true
+            echo "=== files differing v3.2.1 -> v3.2.2 ==="
+            diff -rq "/tmp/yoga-src-v3.2.1/yoga" "/tmp/yoga-src-v3.2.2/yoga" || true
+            echo "=== unified diffs v3.2.0 -> v3.2.1 (yoga/) ==="
+            diff -ru "/tmp/yoga-src-v3.2.0/yoga" "/tmp/yoga-src-v3.2.1/yoga" || true
+            echo "=== unified diffs v3.2.1 -> v3.2.2 (yoga/) ==="
+            diff -ru "/tmp/yoga-src-v3.2.1/yoga" "/tmp/yoga-src-v3.2.2/yoga" || true
+          } > yout/patch-line-source-diff.txt 2>&1
+          wc -l yout/patch-line-source-diff.txt
+
       - name: Upload Yoga fingerprint evidence
         uses: actions/upload-artifact@v4
         with:
