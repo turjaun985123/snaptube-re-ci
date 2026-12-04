@@ -1,0 +1,229 @@
+name: Full-dex unfiltered decompile (Deep D1)
+
+# Deep Program phase 2, item D1: decompile ALL 6 dex COMPLETELY on CI
+# (JADX, no package filters — the jadx.yml workflow only uploads a
+# filtered subset). One matrix job per dex. Each job also:
+#   - disassembles the dex with baksmali to get the ground-truth class
+#     inventory (every class the dex actually contains),
+#   - diffs that inventory against the .java files JADX produced to
+#     NAME every class JADX failed on (top-level file missing) and
+#     every degraded class (file present but carrying JADX ERROR /
+#     decompile-incorrect markers),
+#   - deposits the baksmali smali of exactly those failed classes as
+#     the fallback evidence, so nothing is silently missing,
+#   - writes a per-dex manifest (sizes, sha256, class/package counts,
+#     failure lists) and uploads the FULL source tree in zip chunks
+#     split by top-level package group.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  jadx-full:
+    name: Full decompile ${{ matrix.dex }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        dex: [classes, classes2, classes3, classes4, classes5, classes6]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download JADX (latest release)
+        run: |
+          set -euo pipefail
+          URL=$(curl -s https://api.github.com/repos/skylot/jadx/releases/latest \
+            | jq -r '.assets[] | select(.name | test("^jadx-[0-9.]+\\.zip$")) | .browser_download_url' | head -1)
+          echo "JADX URL: $URL"
+          curl -L -o /tmp/jadx.zip "$URL"
+          mkdir -p ~/jadx && unzip -q -o /tmp/jadx.zip -d ~/jadx
+          chmod +x ~/jadx/bin/jadx
+          ~/jadx/bin/jadx --version
+
+      - name: Download baksmali (standalone jar, with fallbacks)
+        run: |
+          set -uo pipefail
+          ok=""
+          for url in \
+            "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar" \
+            "https://bitbucket.org/JesusFreke/smali/downloads/baksmali-2.5.2.jar" ; do
+            echo "trying $url"
+            if curl -L -o /tmp/baksmali.jar "$url" && java -jar /tmp/baksmali.jar --help >/dev/null 2>&1; then
+              ok="$url"; break
+            fi
+          done
+          if [ -z "$ok" ]; then echo "BAKSMALI_UNAVAILABLE" > baksmali-status.txt; else echo "baksmali from $ok" > baksmali-status.txt; fi
+          cat baksmali-status.txt
+
+      - name: Baksmali disassembly (ground-truth class inventory)
+        run: |
+          set -uo pipefail
+          mkdir -p smali-all
+          if [ -f /tmp/baksmali.jar ] && java -jar /tmp/baksmali.jar --help >/dev/null 2>&1; then
+            java -jar /tmp/baksmali.jar disassemble "apk-dex/${{ matrix.dex }}.dex" -o smali-all || true
+          fi
+          find smali-all -name '*.smali' | wc -l || true
+
+      - name: JADX full unfiltered decompile
+        run: |
+          set -uo pipefail
+          mkdir -p out logs
+          ~/jadx/bin/jadx --no-res --show-bad-code --threads-count 4 \
+            -d out "apk-dex/${{ matrix.dex }}.dex" > "logs/${{ matrix.dex }}.jadx.log" 2>&1
+          echo "jadx exit: $?" 
+          grep -E "ERROR|finished with errors|done" "logs/${{ matrix.dex }}.jadx.log" | tail -5 || true
+          find out -name '*.java' | wc -l
+
+      - name: Build manifest + failure accounting + failed-class smali
+        run: |
+          set -uo pipefail
+          python3 - << 'PYEOF'
+          import os, re, json, hashlib, shutil
+
+          dex = "${{ matrix.dex }}"
+          dexpath = f"apk-dex/{dex}.dex"
+          src_root = "out/sources"
+          smali_root = "smali-all"
+
+          def sha256(p):
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          # Ground-truth inventory from baksmali: smali path a/b/C$Inner.smali
+          # -> class a.b.C$Inner ; top-level class a.b.C
+          smali_classes = []
+          if os.path.isdir(smali_root):
+              for dirpath, _, files in os.walk(smali_root):
+                  for fn in files:
+                      if fn.endswith(".smali"):
+                          rel = os.path.relpath(os.path.join(dirpath, fn), smali_root)
+                          smali_classes.append(rel[:-len(".smali")].replace(os.sep, "."))
+          smali_classes.sort()
+
+          def top_level(cls):
+              return cls.split("$")[0]
+
+          # JADX output: one .java per top-level class
+          java_files = []
+          if os.path.isdir(src_root):
+              for dirpath, _, files in os.walk(src_root):
+                  for fn in files:
+                      if fn.endswith(".java"):
+                          rel = os.path.relpath(os.path.join(dirpath, fn), src_root)
+                          java_files.append(rel)
+          java_set = set(java_files)
+          java_count = len(java_files)
+
+          def java_rel(cls):
+              return top_level(cls).replace(".", "/") + ".java"
+
+          failed = sorted({c for c in smali_classes if java_rel(c) not in java_set})
+          failed_top = sorted({top_level(c) for c in failed})
+
+          # Degraded: file exists but carries JADX error markers
+          degraded = []
+          marker = re.compile(r"JADX ERROR|Code decompiled incorrectly|JADX WARN")
+          for rel in java_files:
+              try:
+                  with open(os.path.join(src_root, rel), "r", errors="ignore") as f:
+                      head = f.read(200000)
+                  if marker.search(head):
+                      degraded.append(rel[:-len(".java")].replace("/", "."))
+              except OSError:
+                  pass
+          degraded.sort()
+
+          packages = sorted({c.rsplit(".", 1)[0] if "." in c else "(root)" for c in smali_classes})
+
+          # Deposit smali of failed top-level classes (incl. inner classes)
+          failed_smali_dir = "failed-smali"
+          os.makedirs(failed_smali_dir, exist_ok=True)
+          failed_top_set = set(failed_top)
+          copied = 0
+          if os.path.isdir(smali_root):
+              for dirpath, _, files in os.walk(smali_root):
+                  for fn in files:
+                      if fn.endswith(".smali"):
+                          rel = os.path.relpath(os.path.join(dirpath, fn), smali_root)
+                          cls = rel[:-len(".smali")].replace(os.sep, ".")
+                          if top_level(cls) in failed_top_set:
+                              dest = os.path.join(failed_smali_dir, rel)
+                              os.makedirs(os.path.dirname(dest), exist_ok=True)
+                              shutil.copyfile(os.path.join(dirpath, fn), dest)
+                              copied += 1
+
+          manifest = {
+              "dex": dex + ".dex",
+              "dex_bytes": os.path.getsize(dexpath),
+              "dex_sha256": sha256(dexpath),
+              "baksmali_available": os.path.isdir(smali_root) and len(smali_classes) > 0,
+              "class_count_total_smali_entries": len(smali_classes),
+              "top_level_class_count": len({top_level(c) for c in smali_classes}),
+              "java_files_produced": java_count,
+              "package_count": len(packages),
+              "packages": packages,
+              "failed_top_level_classes": failed_top,
+              "failed_class_entries_incl_inners": failed,
+              "failed_smali_files_deposited": copied,
+              "degraded_classes_with_error_markers": degraded,
+          }
+          with open("manifest.json", "w") as f:
+              json.dump(manifest, f, indent=1)
+          with open("all-classes.txt", "w") as f:
+              f.write("\n".join(smali_classes) + "\n")
+          with open("failed-classes.txt", "w") as f:
+              f.write("\n".join(failed) + "\n")
+          with open("degraded-classes.txt", "w") as f:
+              f.write("\n".join(degraded) + "\n")
+          print(json.dumps({k: manifest[k] for k in manifest if k != "packages"}, indent=1))
+          PYEOF
+
+      - name: Chunk the full source tree by top-level package group
+        run: |
+          set -uo pipefail
+          mkdir -p chunks
+          cd out/sources
+          for top in */; do
+            name="${top%/}"
+            zip -q -r "$GITHUB_WORKSPACE/chunks/${{ matrix.dex }}-src-${name}.zip" "$name" || true
+          done
+          # any loose files at the root of sources/
+          find . -maxdepth 1 -type f -print0 | zip -q "$GITHUB_WORKSPACE/chunks/${{ matrix.dex }}-src-root.zip" -@ || true
+          cd "$GITHUB_WORKSPACE"
+          ls -la chunks/ && du -sh chunks out
+
+      - name: Upload manifest + accounting
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-dex-${{ matrix.dex }}-manifest
+          path: |
+            manifest.json
+            all-classes.txt
+            failed-classes.txt
+            degraded-classes.txt
+            failed-smali/
+            baksmali-status.txt
+            logs/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload source chunks
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-dex-${{ matrix.dex }}-sources
+          path: chunks/
+          if-no-files-found: error
+          retention-days: 30

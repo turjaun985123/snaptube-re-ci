@@ -1,0 +1,86 @@
+name: Resources + manifest decode (Deep D3)
+
+# Deep Program phase 2, item D3: decode the APK's resources and
+# manifest COMPLETELY on CI with apktool. The repo carries the APK's
+# resource parts under apk-res/ (binary AndroidManifest.xml,
+# resources.arsc, res/, assets/) — the workflow reassembles them into
+# a pseudo-APK (no dex needed: apktool runs with -s / no-src) and
+# decodes: AndroidManifest.xml -> readable XML with every component,
+# permission, intent-filter and meta-data; resources.arsc -> res/
+# values + layouts; assets/ copied verbatim. A full file inventory of
+# the decoded tree is uploaded alongside.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "apk-res/**"
+      - ".github/workflows/resources.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  apktool:
+    name: apktool decode (resources + manifest + assets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download apktool (latest release)
+        run: |
+          set -euo pipefail
+          URL=$(curl -s https://api.github.com/repos/iBotPeaches/Apktool/releases/latest \
+            | jq -r '.assets[] | select(.name | test("^apktool_[0-9.]+\\.jar$")) | .browser_download_url' | head -1)
+          echo "apktool URL: $URL"
+          curl -L -o /tmp/apktool.jar "$URL"
+          java -jar /tmp/apktool.jar --version
+
+      - name: Reassemble pseudo-APK from apk-res/
+        run: |
+          set -euo pipefail
+          cd apk-res
+          zip -q -r /tmp/pseudo.apk AndroidManifest.xml resources.arsc res assets
+          cd ..
+          ls -la /tmp/pseudo.apk
+          find apk-res -type f | wc -l
+
+      - name: apktool decode (no sources)
+        run: |
+          set -uo pipefail
+          java -jar /tmp/apktool.jar d -s -f /tmp/pseudo.apk -o decoded > apktool.log 2>&1
+          echo "apktool exit: $?"
+          tail -5 apktool.log
+          find decoded -type f | wc -l
+          du -sh decoded
+
+      - name: Inventories (decoded tree, assets, layouts, values)
+        run: |
+          set -uo pipefail
+          find decoded -type f | sort > decoded-inventory.txt
+          find decoded/assets -type f 2>/dev/null | sort > assets-inventory.txt || true
+          find decoded/res -type d -name 'layout*' 2>/dev/null | sort > layout-dirs.txt || true
+          find decoded/res -path '*values*' -name '*.xml' 2>/dev/null | sort > values-files.txt || true
+          wc -l decoded-inventory.txt assets-inventory.txt values-files.txt || true
+          cat decoded/apktool.yml || true
+
+      - name: Upload decoded resources
+        uses: actions/upload-artifact@v4
+        with:
+          name: resources-decoded
+          path: |
+            decoded/
+            decoded-inventory.txt
+            assets-inventory.txt
+            layout-dirs.txt
+            values-files.txt
+            apktool.log
+          if-no-files-found: error
+          retention-days: 30
