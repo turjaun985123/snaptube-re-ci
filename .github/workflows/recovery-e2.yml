@@ -1,0 +1,203 @@
+name: E2 failed/degraded class recovery (Vineflower + CFR)
+
+# Phase-3 workstream E2: recover the 179 JADX-failed top-level classes and
+# clean up the 3,995 marker-degraded files from Deep D1, using alternate
+# decompilers. Target lists live in recovery-e2/targets/<dex>-{failed,degraded}.txt
+# (failed = manifest.json failed_top_level_classes from D1; degraded = D1
+# degraded-classes.txt). All compute on CI; nothing runs locally.
+# Pinned tools: Vineflower 1.11.1, CFR 0.152, dex2jar v2.4.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recover:
+    name: Recover ${{ matrix.dex }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        dex: [classes, classes2, classes3, classes4, classes5, classes6]
+    env:
+      DEX: ${{ matrix.dex }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download pinned tools (Vineflower 1.11.1, CFR 0.152, dex2jar v2.4)
+        run: |
+          set -euo pipefail
+          mkdir -p tools logs
+          curl -L -o tools/vineflower.jar "https://github.com/Vineflower/vineflower/releases/download/1.11.1/vineflower-1.11.1.jar"
+          curl -L -o tools/cfr.jar "https://github.com/leibnitz27/cfr/releases/download/0.152/cfr-0.152.jar"
+          curl -L -o /tmp/dex-tools.zip "https://github.com/pxb1988/dex2jar/releases/download/v2.4/dex-tools-v2.4.zip"
+          mkdir -p tools/dex2jar && unzip -q -o /tmp/dex-tools.zip -d tools/dex2jar
+          ls -la tools tools/dex2jar
+          java -jar tools/vineflower.jar --version 2>&1 | head -2 || true
+          java -jar tools/cfr.jar --help 2>&1 | head -3 || true
+
+      - name: dex2jar the dex
+        run: |
+          set -uo pipefail
+          D2J=$(find tools/dex2jar -name 'd2j-dex2jar.sh' | head -1)
+          echo "dex2jar script: $D2J"
+          bash "$D2J" -f -o full.jar "apk-dex/${DEX}.dex" > "logs/${DEX}.dex2jar.log" 2>&1 || echo "dex2jar exit: $? (errors logged; jar may still be usable)"
+          tail -5 "logs/${DEX}.dex2jar.log" || true
+          ls -la full.jar
+          python3 -c "import zipfile; z=zipfile.ZipFile('full.jar'); print('class entries:', sum(1 for n in z.namelist() if n.endswith('.class')))"
+
+      - name: Build targeted jar (failed + degraded classes only, incl. inners)
+        run: |
+          set -euo pipefail
+          python3 - << 'PYEOF'
+          import os, re, zipfile, json
+          dex = os.environ["DEX"]
+          def load(name):
+              p = f"recovery-e2/targets/{dex}-{name}.txt"
+              with open(p) as f:
+                  return [l.strip() for l in f if l.strip()]
+          failed = load("failed")
+          degraded = load("degraded")
+          def norm(dotted):
+              parts = dotted.split(".")
+              parts[0] = re.sub(r"^p\d{3}", "", parts[0])
+              return ".".join(parts)
+          targets = {}
+          for c in failed:
+              targets[norm(c)] = (c, "failed")
+          for c in degraded:
+              targets.setdefault(norm(c), (c, "degraded"))
+          z = zipfile.ZipFile("full.jar")
+          names = [n for n in z.namelist() if n.endswith(".class")]
+          def top(n):
+              return n[:-len(".class")].split("$")[0].replace("/", ".")
+          wanted_top = set(targets.keys())
+          picked, covered = [], set()
+          for n in names:
+              dotted = n[:-len(".class")].replace("/", ".")
+              if dotted in targets or top(dotted) in wanted_top:
+                  picked.append(n)
+                  covered.add(dotted if dotted in targets else top(dotted))
+          with zipfile.ZipFile("targets.jar", "w", zipfile.ZIP_DEFLATED) as out:
+              for n in picked:
+                  out.writestr(n, z.read(n))
+          missing = sorted(set(targets.keys()) - covered)
+          json.dump({"targets_total": len(targets), "picked_class_files": len(picked),
+                     "missing_from_jar": missing}, open("targets-report.json", "w"), indent=1)
+          print("targets:", len(targets), "picked class files:", len(picked), "missing from jar:", len(missing))
+          PYEOF
+          cat targets-report.json
+
+      - name: Vineflower decompile (targets jar, full jar as library)
+        run: |
+          set -uo pipefail
+          mkdir -p vf-out
+          java -jar tools/vineflower.jar -e=full.jar targets.jar vf-out > "logs/${DEX}.vineflower.log" 2>&1 || echo "vineflower exit: $?"
+          tail -3 "logs/${DEX}.vineflower.log" || true
+          find vf-out -name '*.java' | wc -l
+
+      - name: CFR decompile (targets jar)
+        run: |
+          set -uo pipefail
+          mkdir -p cfr-out
+          java -jar tools/cfr.jar targets.jar --outputdir cfr-out --silent true > "logs/${DEX}.cfr.log" 2>&1 || echo "cfr exit: $?"
+          tail -3 "logs/${DEX}.cfr.log" || true
+          find cfr-out -name '*.java' | wc -l
+
+      - name: Assess recovery per class
+        run: |
+          set -euo pipefail
+          python3 - << 'PYEOF'
+          import os, re, json, shutil
+          dex = os.environ["DEX"]
+          def load(name):
+              with open(f"recovery-e2/targets/{dex}-{name}.txt") as f:
+                  return [l.strip() for l in f if l.strip()]
+          def norm(dotted):
+              parts = dotted.split(".")
+              parts[0] = re.sub(r"^p\d{3}", "", parts[0])
+              return ".".join(parts)
+          BAD = ["Unable to decompile", "could not be decompiled", "Could not decompile",
+                 "Unable to fully structure code", "$VF: Unable", "JADX ERROR"]
+          DECL = re.compile(r"\b(class|interface|enum|record|@interface)\s+[\w$]+")
+          def assess(path):
+              if not os.path.isfile(path):
+                  return None
+              try:
+                  txt = open(path, errors="ignore").read()
+              except OSError:
+                  return None
+              if len(txt) < 60 or not DECL.search(txt):
+                  return None
+              bad = [b for b in BAD if b in txt]
+              return {"bytes": len(txt), "bad_markers": bad}
+          report = []
+          os.makedirs("recovered", exist_ok=True)
+          os.makedirs("recovered-alt", exist_ok=True)
+          for kind, lst in (("failed", load("failed")), ("degraded", load("degraded"))):
+              for orig in lst:
+                  n = norm(orig)
+                  rel = n.replace(".", "/") + ".java"
+                  top_rel = n.split("$")[0].replace(".", "/") + ".java"
+                  inner = n.split("$")[-1] if "$" in n else None
+                  cands = []
+                  for tool, root in (("vineflower", "vf-out"), ("cfr", "cfr-out")):
+                      a = assess(os.path.join(root, rel))
+                      note = "direct output"
+                      if a is None and inner:
+                          a2 = assess(os.path.join(root, top_rel))
+                          if a2 is not None:
+                              try:
+                                  t = open(os.path.join(root, top_rel), errors="ignore").read()
+                              except OSError:
+                                  t = ""
+                              if re.search(r"\b(class|interface|enum|record)\s+" + re.escape(inner) + r"\b", t):
+                                  a, note = a2, f"recovered inside top-level file {top_rel}"
+                      if a is not None:
+                          cands.append((tool, root, a, note))
+                  if not cands:
+                      report.append({"class": orig, "kind": kind, "status": "still",
+                                     "tool": None, "note": "no clean output from vineflower or cfr (missing, empty, no type declaration, or failure markers)"})
+                      continue
+                  tool, root, a, note = cands[0]
+                  src = os.path.join(root, rel if os.path.isfile(os.path.join(root, rel)) else top_rel)
+                  dest = os.path.join("recovered", rel)
+                  os.makedirs(os.path.dirname(dest), exist_ok=True)
+                  shutil.copyfile(src, dest)
+                  if len(cands) > 1:
+                      t2, r2, _, _ = cands[1]
+                      src2 = os.path.join(r2, rel if os.path.isfile(os.path.join(r2, rel)) else top_rel)
+                      dest2 = os.path.join("recovered-alt", rel)
+                      os.makedirs(os.path.dirname(dest2), exist_ok=True)
+                      shutil.copyfile(src2, dest2)
+                  if a["bad_markers"]:
+                      note += "; output carries markers: " + ",".join(a["bad_markers"])
+                  report.append({"class": orig, "kind": kind, "status": "recovered",
+                                 "tool": tool, "note": note + f"; {a['bytes']} bytes"})
+          json.dump(report, open("report.json", "w"), indent=1)
+          rec = [r for r in report if r["status"] == "recovered"]
+          print(f"total {len(report)} recovered {len(rec)} still {len(report)-len(rec)}")
+          print("by tool:", {t: sum(1 for r in rec if r['tool']==t) for t in ('vineflower','cfr')})
+          PYEOF
+
+      - name: Upload recovery artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovery-e2-${{ matrix.dex }}
+          path: |
+            recovered/
+            recovered-alt/
+            report.json
+            targets-report.json
+            logs/
+          if-no-files-found: error
+          retention-days: 30
