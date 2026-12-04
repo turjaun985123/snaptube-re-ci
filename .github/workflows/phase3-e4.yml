@@ -138,9 +138,13 @@ jobs:
           for tag in v2.0.0 v3.0.0 v3.1.0 v3.2.0 v4.0.0; do
             echo "=== $tag ==="
             mkdir -p "yout/$tag"
-            for hdr in Yoga.h YGEnums.h YGNode.h YGConfig.h YGStyle.h; do
-              curl -sL -o "yout/$tag/$hdr" "https://raw.githubusercontent.com/facebook/yoga/$tag/yoga/$hdr" || true
-            done
+            # Fetch the tag's FULL public header set (3.x splits declarations
+            # across YGNodeStyle.h / YGNodeLayout.h / YGValue.h etc.)
+            curl -s "https://api.github.com/repos/facebook/yoga/git/trees/$tag?recursive=1" \
+              | jq -r '.tree[].path' | grep -E '^yoga/[^/]+\.h$' > "yout/$tag-headers.txt" || true
+            while read -r hdr; do
+              curl -sL -o "yout/$tag/$(basename "$hdr")" "https://raw.githubusercontent.com/facebook/yoga/$tag/$hdr" || true
+            done < "yout/$tag-headers.txt"
             cat "yout/$tag"/*.h 2>/dev/null | grep -oE '\bYG[A-Za-z0-9_]+\s*\(' | tr -d ' (' | sort -u > "yout/$tag-yg-funcs.txt" || true
             echo "header YG funcs: $(wc -l < "yout/$tag-yg-funcs.txt")"
             echo "--- in binary but NOT in $tag headers:"; comm -23 yout/binary-yg-funcs.txt "yout/$tag-yg-funcs.txt" || true
