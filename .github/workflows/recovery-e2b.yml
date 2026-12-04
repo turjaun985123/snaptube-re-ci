@@ -91,7 +91,7 @@ jobs:
           for c in $CLASSES; do
             safe=$(echo "$c" | tr '.' '_')
             p=$(echo "$c" | tr '.' '/')
-            files=$(ls smali-all/"$p".smali smali-all/"$p"\$*.smali 2>/dev/null)
+            files=$(ls smali-all/"$p".smali smali-all/"$p"\$*.smali 2>/dev/null || true)
             [ -z "$files" ] && { echo "no smali for $c"; continue; }
             java -jar tools/smali.jar assemble $files -o "single-$safe.dex" > "logs/${DEX}.smali-asm.$safe.log" 2>&1 || { echo "smali assemble failed for $c"; continue; }
             bash "$D2J" -f -o "single-$safe.jar" "single-$safe.dex" > "logs/${DEX}.d2j-single.$safe.log" 2>&1 || echo "d2j exit $? for $c"
