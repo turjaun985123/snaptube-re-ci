@@ -87,6 +87,13 @@ jobs:
             com/youtube/proto \
             com/dayuwuxian/em/api/proto \
             com/snaptubeapp/videoextractor/jsbridge \
+            com/snaptube/premium \
+            com/snaptube/account \
+            com/snaptube/search \
+            com/snaptube/spf \
+            com/snaptube/base \
+            com/snaptube/util \
+            com/snaptube/mixed_list \
             com/sensorsdata/analytics/android/sdk/data/adapter ; do
             for dexdir in out/*/; do
               src="$dexdir/sources/$pkg"
@@ -224,6 +231,31 @@ jobs:
             grep -rn '"start"' out/*/sources/com/wandoujia out/*/sources/com/snaptube/downloader 2>/dev/null | sort | head -60 || true
             echo "== A11: new Dispatcher / .G( resume call sites =="
             grep -rn "new Dispatcher\|\.G(" out/*/sources/com/wandoujia out/*/sources/com/snaptube 2>/dev/null | grep -i "dispatch\|section" | sort | head -80 || true
+            echo "== A12a: WebExtractFailureStore refs (full tree) =="
+            grep -rn "WebExtractFailureStore" out/*/sources 2>/dev/null | grep -v "premium/extractor/WebExtractFailureStore" | sort || true
+            echo "== A12a: getPrefCookie definition + refs (full tree) =="
+            grep -rn "getPrefCookie\|PrefCookie" out/*/sources 2>/dev/null | sort | head -120 || true
+            echo "== A12a: CookieUtil / YouTubeCookieJar refs =="
+            grep -rln "YouTubeCookieJar\|dataadapter/utils/CookieUtil\|CookieUtil\." out/*/sources/com/snaptube 2>/dev/null | sort || true
+            echo "== A12a: CookieManager usage in snaptube trees =="
+            grep -rln "CookieManager" out/*/sources/com/snaptube 2>/dev/null | sort || true
+            echo "== A12a: STNavigator refs (full tree, count by file) =="
+            grep -rln "STNavigator" out/*/sources/com/snaptube 2>/dev/null | sort | head -80 || true
+            echo "== A12a: DeepLinkActivity / deeplink string literals in premium =="
+            grep -oE '"[a-z][a-z0-9+.-]*://[^"]{0,120}"' out/*/sources/com/snaptube/premium/activity/DeepLinkActivity.java out/*/sources/com/snaptube/premium/navigator/*.java 2>/dev/null | sort -u | head -120 || true
+            echo "== A12a: ChooseFormatViewModel refs (full tree) =="
+            grep -rln "ChooseFormatViewModel" out/*/sources 2>/dev/null | sort || true
+            echo "== A12a: LoginState refs =="
+            grep -rln "LoginState" out/*/sources/com/snaptube 2>/dev/null | sort | head -60 || true
+            echo "== A12a: settings fragments preference-resource + key literals =="
+            grep -rn "R.xml\.\|setPreferencesFromResource\|addPreferencesFromResource" out/*/sources/com/snaptube/premium/settings/*.java 2>/dev/null | sort | head -80 || true
+            grep -oE '"key\.[a-z0-9_.]+"|"pref[a-zA-Z0-9_.]*"' out/*/sources/com/snaptube/premium/settings/*.java 2>/dev/null | sort -u | head -200 || true
+            echo "== A12a: R.xml field names (preference xml resources) =="
+            grep -oE 'public static final int [a-z_0-9]+' out/*/sources/com/snaptube/premium/R\$xml.java 2>/dev/null | sort -u | head -120 || true
+            echo "== A12a: PhoenixApplication / Application onCreate component inits =="
+            grep -n "class PhoenixApplication\|extends \|void onCreate" out/*/sources/com/snaptube/premium/app/PhoenixApplication.java 2>/dev/null | head -40 || true
+            echo "== A12a: visitor data refs in premium/dataadapter =="
+            grep -rln "visitorData\|VisitorData\|VISITOR" out/*/sources/com/snaptube/premium out/*/sources/com/snaptube/dataadapter 2>/dev/null | sort | head -60 || true
           } > evidence-greps.txt 2>&1 || true
           cat evidence-greps.txt
           find filtered -name '*.java' | sort > filtered-classes.txt
