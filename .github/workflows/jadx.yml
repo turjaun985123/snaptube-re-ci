@@ -99,6 +99,9 @@ jobs:
             com/snaptube/player \
             com/snaptube/musicPlayer \
             com/snaptube/media \
+            com/phoenix/download \
+            com/snaptube/taskManager \
+            com/wandoujia/download \
             com/sensorsdata/analytics/android/sdk/data/adapter ; do
             for dexdir in out/*/; do
               src="$dexdir/sources/$pkg"
@@ -112,7 +115,7 @@ jobs:
           # Obfuscated UMP part-dispatcher classes (EXTRACTOR-RE §5.4):
           # the o.* root package is far too large to copy wholesale, so
           # pull exactly the dispatcher/session-state classes + inners.
-          for cls in znc vd7 iz1 t2d z8b jh3 db6 qh8 eg1 ne8 oe8 yf5 g49 uv6 qv6 ch3 fh5 n5c bi2 ci2 sp4 fb6 xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 p5c jf2 ck8 lj3 i42 ii8 oi8 hi8 p00 c8b jw5 h3a zka f52 z7b h1d yca g0c ps7 s65 tea pob d37 t27 un4 o5c y9a ef4 c1d ff4 lz4 nt4 hh5 qw4 zf5 xr5 kg4 iq lu4 g75 ig4 jg4 cv ag5 bbb d7b si9 cj3 tmc xg5 dqb rk0 z0b o0b snc kl0 ; do
+          for cls in znc vd7 iz1 t2d z8b jh3 db6 qh8 eg1 ne8 oe8 yf5 g49 uv6 qv6 ch3 fh5 n5c bi2 ci2 sp4 fb6 xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 p5c jf2 ck8 lj3 i42 ii8 oi8 hi8 p00 c8b jw5 h3a zka f52 z7b h1d yca g0c ps7 s65 tea pob d37 t27 un4 o5c y9a ef4 c1d ff4 lz4 nt4 hh5 qw4 zf5 xr5 kg4 iq lu4 g75 ig4 jg4 cv ag5 bbb d7b si9 cj3 tmc xg5 dqb rk0 z0b o0b snc kl0 xz9 mr2 ; do
             for dexdir in out/*/; do
               srcdir="$dexdir/sources/o"
               if [ -d "$srcdir" ]; then
@@ -292,6 +295,32 @@ jobs:
             grep -rln "d7b\|si9" out/*/sources/com/snaptube 2>/dev/null | sort | head -40 || true
             echo "== A12b: WebTabsActivity / browser download-button refs =="
             grep -rn "WebTabsActivity" out/*/sources/com/snaptube 2>/dev/null | grep -v "webview/tab/WebTabsActivity.java" | sort | head -40 || true
+            echo "== A12c: download channel-id refs (full tree) =="
+            grep -rln "A_Channel_Id_Download_Progress\|B_Channel_Id_Download_Completed\|Channel_Id_Push\|Channel_Id_Cleaner\|Channel_Id_Tools_Bar" out/*/sources 2>/dev/null | sort || true
+            echo "== A12c: default_downloading_count / wifi_download_thread / data_download_thread refs =="
+            grep -rn "default_downloading_count\|wifi_download_thread\|data_download_thread" out/*/sources/com/snaptube out/*/sources/com/phoenix out/*/sources/com/wandoujia out/*/sources/o/*.java 2>/dev/null | sort | head -120 || true
+            echo "== A12c: key_download_speed_limit refs =="
+            grep -rn "key_download_speed_limit\|download_speed_limit\|SpeedLimit\|speed_limit" out/*/sources/com/snaptube out/*/sources/com/phoenix out/*/sources/com/wandoujia out/*/sources/o/*.java 2>/dev/null | sort | head -120 || true
+            echo "== A12c: xz9 refs in download trees =="
+            grep -rn "xz9\." out/*/sources/com/phoenix out/*/sources/com/snaptube/taskManager out/*/sources/com/wandoujia 2>/dev/null | sort | head -120 || true
+            echo "== A12c: mobile-data gating refs (isMobile / TYPE_MOBILE / NETWORK_TYPE in download trees) =="
+            grep -rn "TYPE_MOBILE\|isMobile\|mobile_data\|MobileData" out/*/sources/com/phoenix out/*/sources/com/snaptube/taskManager out/*/sources/com/wandoujia out/*/sources/com/snaptube/premium/files 2>/dev/null | sort | head -120 || true
+            echo "== A12c: phoenix DownloadService refs (full tree) =="
+            grep -rln "phoenix.download.DownloadService\|phoenix/download" out/*/sources/com/snaptube out/*/sources/o 2>/dev/null | sort | head -80 || true
+            echo "== A12c: WakeLock refs in download trees =="
+            grep -rln "WakeLock\|wakeLock" out/*/sources/com/phoenix out/*/sources/com/snaptube/taskManager out/*/sources/com/snaptube/premium 2>/dev/null | sort | head -60 || true
+            echo "== A12c: MediaScanner / scanFile refs in download trees =="
+            grep -rn "MediaScannerConnection\|scanFile\|ACTION_MEDIA_SCANNER" out/*/sources/com/phoenix out/*/sources/com/snaptube/taskManager out/*/sources/com/snaptube/premium out/*/sources/com/wandoujia 2>/dev/null | sort | head -80 || true
+            echo "== A12c: TaskInfo status enum / taskManager refs from premium =="
+            grep -rln "taskManager" out/*/sources/com/snaptube/premium 2>/dev/null | sort | head -80 || true
+            echo "== A12c: NotificationCompat.Builder sites in download trees =="
+            grep -rln "NotificationCompat.Builder\|Notification.Builder" out/*/sources/com/phoenix out/*/sources/com/snaptube/taskManager out/*/sources/com/snaptube/premium 2>/dev/null | sort | head -80 || true
+            echo "== A12c: BOOT_COMPLETED first-party receivers =="
+            grep -rln "BOOT_COMPLETED" out/*/sources/com/snaptube out/*/sources/com/phoenix 2>/dev/null | sort | head -40 || true
+            echo "== A12c: retry refs in phoenix/taskManager download =="
+            grep -rn "retry\|Retry\|RETRY" out/*/sources/com/phoenix/download out/*/sources/com/snaptube/taskManager 2>/dev/null | sort | head -120 || true
+            echo "== A12c: FcmService / onMessageReceived overrides in premium push =="
+            grep -rn "onMessageReceived\|onNewToken" out/*/sources/com/snaptube/premium/push 2>/dev/null | sort | head -40 || true
           } > evidence-greps.txt 2>&1 || true
           cat evidence-greps.txt
           find filtered -name '*.java' | sort > filtered-classes.txt
