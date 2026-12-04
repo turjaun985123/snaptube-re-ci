@@ -78,7 +78,7 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p out logs
-          ~/jadx/bin/jadx --no-res --show-bad-code --threads-count 4 \
+          ~/jadx/bin/jadx --no-res --show-bad-code --rename-flags none --threads-count 4 \
             -d out "apk-dex/${{ matrix.dex }}.dex" > "logs/${{ matrix.dex }}.jadx.log" 2>&1 || echo "jadx exit: $? (3 = finished with errors — expected; the manifest step accounts for every failed class)"
           grep -E "ERROR|finished with errors|done" "logs/${{ matrix.dex }}.jadx.log" | tail -5 || true
           find out -name '*.java' | wc -l
