@@ -94,6 +94,11 @@ jobs:
             com/snaptube/base \
             com/snaptube/util \
             com/snaptube/mixed_list \
+            com/snaptube/exoplayer \
+            com/snaptube/playerv2 \
+            com/snaptube/player \
+            com/snaptube/musicPlayer \
+            com/snaptube/media \
             com/sensorsdata/analytics/android/sdk/data/adapter ; do
             for dexdir in out/*/; do
               src="$dexdir/sources/$pkg"
@@ -256,6 +261,33 @@ jobs:
             grep -n "class PhoenixApplication\|extends \|void onCreate" out/*/sources/com/snaptube/premium/app/PhoenixApplication.java 2>/dev/null | head -40 || true
             echo "== A12a: visitor data refs in premium/dataadapter =="
             grep -rln "visitorData\|VisitorData\|VISITOR" out/*/sources/com/snaptube/premium out/*/sources/com/snaptube/dataadapter 2>/dev/null | sort | head -60 || true
+            echo "== A12b: SabrPlaybackDataSource refs (full tree, host adapter hunt) =="
+            grep -rln "SabrPlaybackDataSource" out/*/sources 2>/dev/null | sort || true
+            echo "== A12b: wi6 (plugin datasource interface) implementors/refs =="
+            grep -rln "implements wi6\|wi6 " out/*/sources/com/snaptube 2>/dev/null | sort | head -60 || true
+            echo "== A12b: MediaLibraryInfo version literal (Media3 version) =="
+            grep -rn "VERSION\|media3-" out/*/sources/androidx/media3/common/MediaLibraryInfo.java 2>/dev/null | head -20 || true
+            grep -rn "registered module" out/*/sources/androidx/media3/common/MediaLibraryInfo.java 2>/dev/null | head -5 || true
+            echo "== A12b: shouldInterceptRequest definitions in snaptube trees =="
+            grep -rln "shouldInterceptRequest" out/*/sources/com/snaptube 2>/dev/null | sort || true
+            echo "== A12b: WebSettings calls in premium web/webview/hybrid/fragment =="
+            grep -rn "setJavaScriptEnabled\|setDomStorageEnabled\|setUserAgentString\|setAllowFileAccess\|setMediaPlaybackRequiresUserGesture\|setMixedContentMode\|setBlockNetworkImage\|setLoadsImagesAutomatically\|setCacheMode" out/*/sources/com/snaptube/premium 2>/dev/null | sort | head -200 || true
+            echo "== A12b: addJavascriptInterface sites in snaptube trees =="
+            grep -rn "addJavascriptInterface" out/*/sources/com/snaptube 2>/dev/null | sort | head -80 || true
+            echo "== A12b: SNIFF_VIDEO / detect-video refs (full tree) =="
+            grep -rln "SNIFF_VIDEO\|detect-video" out/*/sources/com/snaptube out/*/sources/o 2>/dev/null | sort || true
+            echo "== A12b: VideoStatusManagerPlugin refs =="
+            grep -rln "VideoStatusManagerPlugin" out/*/sources 2>/dev/null | sort || true
+            echo "== A12b: PictureInPicture refs in premium =="
+            grep -rln "PictureInPicture\|enterPictureInPictureMode\|PIPConfig\|PlayerWindowController" out/*/sources/com/snaptube/premium 2>/dev/null | sort | head -60 || true
+            echo "== A12b: playback service / MediaSession classes in premium =="
+            grep -rln "MediaSession\|PlaybackService\|MusicPlayerService" out/*/sources/com/snaptube/premium out/*/sources/com/snaptube/musicPlayer 2>/dev/null | sort | head -60 || true
+            echo "== A12b: ExoPlayer builder sites in snaptube trees =="
+            grep -rln "ExoPlayer.Builder\|SimpleExoPlayer\|new ExoPlayerImpl" out/*/sources/com/snaptube 2>/dev/null | sort | head -60 || true
+            echo "== A12b: WebViewPlaybackQuality / iframe / H5 fallback refs =="
+            grep -rln "WebViewPlaybackQuality\|VideoIncompatibleWithH5\|VideoIncompatibleWithIFrame" out/*/sources/com/snaptube 2>/dev/null | sort | head -60 || true
+            echo "== A12b: WebTabsActivity / browser download-button refs =="
+            grep -rn "WebTabsActivity" out/*/sources/com/snaptube 2>/dev/null | grep -v "webview/tab/WebTabsActivity.java" | sort | head -40 || true
           } > evidence-greps.txt 2>&1 || true
           cat evidence-greps.txt
           find filtered -name '*.java' | sort > filtered-classes.txt
