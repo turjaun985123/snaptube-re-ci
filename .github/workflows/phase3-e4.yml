@@ -1,0 +1,156 @@
+name: Phase-3 E4 native thin spots (REA + Ghidra)
+
+# Phase-3 workstream E4: close the named thin spots in doc 11 §3 —
+# fastmd5 v7a transform, imagehash JNI distance return, mmkv meta layout
+# past offset 28, zstd block-level dispatch, Yoga exact version,
+# xh_elf_hook decompile, pglarmor srand/rand claim. Follows re.yml
+# conventions (JDK 25, Node 24, Ghidra 12.2, REA ghidra provider).
+# Static only. Targeted decompiles run BEFORE decompile-all so a slow
+# full pass cannot starve the named targets.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "targets-e4/**"
+      - ".github/workflows/phase3-e4.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  reverse:
+    name: RE ${{ matrix.lib }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        lib: [libfastmd5_v7a, libimagehash, libpglarmor, libmmkv, libzstd-jni, libtt_ugen_layout, libmatrix-hookcommon]
+    env:
+      LIB: ${{ matrix.lib }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25 (Ghidra 12.2 requirement)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Cache Ghidra 12.2
+        uses: actions/cache@v4
+        with:
+          path: ~/ghidra-dl
+          key: ghidra-12.2-public
+
+      - name: Download + extract Ghidra 12.2
+        run: |
+          set -euo pipefail
+          mkdir -p ~/ghidra-dl ~/ghidra
+          if [ ! -f ~/ghidra-dl/ghidra.zip ]; then
+            URL=$(curl -s https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/tags/Ghidra_12.2_build \
+              | jq -r '.assets[] | select(.name | test("ghidra_12\\.2_PUBLIC.*\\.zip")) | .browser_download_url' | head -1)
+            if [ -z "$URL" ] || [ "$URL" = "null" ]; then
+              URL=$(curl -s "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases?per_page=20" \
+                | jq -r '[.[] | select(.tag_name | test("12\\.2"))][0].assets[] | select(.name | test("PUBLIC.*\\.zip")) | .browser_download_url' | head -1)
+            fi
+            echo "Ghidra URL: $URL"
+            curl -L -o ~/ghidra-dl/ghidra.zip "$URL"
+          fi
+          unzip -q -o ~/ghidra-dl/ghidra.zip -d ~/ghidra
+          DIR=$(find ~/ghidra -maxdepth 2 -name "ghidra_12.2_PUBLIC" -type d | head -1)
+          echo "GHIDRA_INSTALL_DIR=$DIR" >> "$GITHUB_ENV"
+          echo "Ghidra at: $DIR"
+
+      - name: Install REA
+        run: npm install --global rea-agents && rea --version
+
+      - name: Census + full disassembly (binutils-multiarch)
+        run: |
+          set -uo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq binutils-multiarch > /dev/null 2>&1 || true
+          mkdir -p out
+          readelf -sW --dyn-syms "targets-e4/$LIB.so" > out/dynsym.txt 2>&1 || true
+          readelf -dW "targets-e4/$LIB.so" > out/dynamic.txt 2>&1 || true
+          strings -a -t x "targets-e4/$LIB.so" > out/strings.txt 2>&1 || true
+          objdump -d "targets-e4/$LIB.so" > out/disasm.txt 2>&1 || true
+          wc -l out/dynsym.txt out/strings.txt out/disasm.txt || true
+
+      - name: Analyze target
+        run: |
+          set -uo pipefail
+          rea analyze "targets-e4/$LIB.so" --provider ghidra --json > out/analyze.json 2> out/analyze.err || true
+          wc -c out/analyze.json || true
+
+      - name: Targeted decompiles (named thin-spot functions first)
+        run: |
+          set -uo pipefail
+          if [ -f "targets-e4/$LIB.addrs.txt" ]; then
+            while read -r addr; do
+              [ -z "$addr" ] && continue
+              rea decompile "targets-e4/$LIB.so" "0x$addr" --provider ghidra --json > "out/decompile-$addr.json" 2> "out/decompile-$addr.err" || true
+            done < "targets-e4/$LIB.addrs.txt"
+          fi
+          ls -la out/
+
+      - name: Decompile all functions
+        run: |
+          set -uo pipefail
+          rea decompile-all "targets-e4/$LIB.so" --output out/decompiled --provider ghidra > out/decompile-all.log 2>&1 || true
+          find out/decompiled -type f | wc -l || true
+
+      - name: Upload RE evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: e4-${{ matrix.lib }}
+          path: out/
+          if-no-files-found: warn
+          retention-days: 30
+
+  yoga-fingerprint:
+    name: Yoga version fingerprint (libtt_ugen_layout)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Binary YG symbol census
+        run: |
+          set -uo pipefail
+          mkdir -p yout
+          readelf -sW --dyn-syms targets-e4/libtt_ugen_layout.so \
+            | awk '$4=="FUNC" && $7!="UND" {print $8}' | sed 's/@.*//' \
+            | grep '^YG' | sort -u > yout/binary-yg-funcs.txt
+          readelf -sW --dyn-syms targets-e4/libtt_ugen_layout.so \
+            | awk '$7!="UND" {print $8}' | sed 's/@.*//' \
+            | grep '^_ZN8facebook4yoga' | sort -u > yout/binary-yoga-cpp-symbols.txt
+          wc -l yout/binary-yg-funcs.txt yout/binary-yoga-cpp-symbols.txt
+
+      - name: Fetch known Yoga release headers and diff symbol sets
+        run: |
+          set -uo pipefail
+          for tag in v2.0.0 v3.0.0 v3.1.0 v3.2.0 v4.0.0; do
+            echo "=== $tag ==="
+            mkdir -p "yout/$tag"
+            for hdr in Yoga.h YGEnums.h YGNode.h YGConfig.h YGStyle.h; do
+              curl -sL -o "yout/$tag/$hdr" "https://raw.githubusercontent.com/facebook/yoga/$tag/yoga/$hdr" || true
+            done
+            cat "yout/$tag"/*.h 2>/dev/null | grep -oE '\bYG[A-Za-z0-9_]+\s*\(' | tr -d ' (' | sort -u > "yout/$tag-yg-funcs.txt" || true
+            echo "header YG funcs: $(wc -l < "yout/$tag-yg-funcs.txt")"
+            echo "--- in binary but NOT in $tag headers:"; comm -23 yout/binary-yg-funcs.txt "yout/$tag-yg-funcs.txt" || true
+            echo "--- in $tag headers but NOT in binary:"; comm -13 yout/binary-yg-funcs.txt "yout/$tag-yg-funcs.txt" || true
+          done
+
+      - name: Upload Yoga fingerprint evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: e4-yoga-fingerprint
+          path: yout/
+          if-no-files-found: warn
+          retention-days: 30
