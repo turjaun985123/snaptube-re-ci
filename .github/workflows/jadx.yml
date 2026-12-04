@@ -83,6 +83,10 @@ jobs:
             com/wandoujia/mtdownload \
             com/wandoujia/m3u8download \
             com/snaptube/video/videoextractor \
+            com/squareup/wire \
+            com/youtube/proto \
+            com/dayuwuxian/em/api/proto \
+            com/snaptubeapp/videoextractor/jsbridge \
             com/sensorsdata/analytics/android/sdk/data/adapter ; do
             for dexdir in out/*/; do
               src="$dexdir/sources/$pkg"
@@ -96,7 +100,7 @@ jobs:
           # Obfuscated UMP part-dispatcher classes (EXTRACTOR-RE §5.4):
           # the o.* root package is far too large to copy wholesale, so
           # pull exactly the dispatcher/session-state classes + inners.
-          for cls in znc vd7 iz1 t2d z8b jh3 db6 qh8 eg1 ne8 oe8 yf5 g49 uv6 qv6 ch3 fh5 n5c bi2 ci2 sp4 fb6 xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 p5c jf2 ck8 lj3 i42 ii8 oi8 hi8 p00 c8b jw5 h3a zka f52 z7b h1d yca g0c ps7 s65 tea pob d37 t27 un4 o5c y9a ef4 c1d ff4 lz4 nt4 hh5 qw4 ; do
+          for cls in znc vd7 iz1 t2d z8b jh3 db6 qh8 eg1 ne8 oe8 yf5 g49 uv6 qv6 ch3 fh5 n5c bi2 ci2 sp4 fb6 xrb sqb xi9 b75 go6 ho6 esb bqa rqb j28 b71 ln6 fq1 vi9 dqa m15 n63 sn0 n15 vu7 su7 tu7 urb g3d y3d oi9 wj6 uj6 m9d kj3 vqb wa0 l9d xf5 p5c jf2 ck8 lj3 i42 ii8 oi8 hi8 p00 c8b jw5 h3a zka f52 z7b h1d yca g0c ps7 s65 tea pob d37 t27 un4 o5c y9a ef4 c1d ff4 lz4 nt4 hh5 qw4 zf5 xr5 kg4 iq ; do
             for dexdir in out/*/; do
               srcdir="$dexdir/sources/o"
               if [ -d "$srcdir" ]; then
@@ -192,6 +196,34 @@ jobs:
             grep -n "class z \|class a0 \|class InstagramVideoExtractor" out/*/sources/com/snaptube/video/videoextractor/impl/*.java 2>/dev/null || true
             echo "== A1: PluginProvider registry order =="
             grep -n "getExtractor\|new \|un4\." out/*/sources/com/snaptube/extractor/pluginlib/PluginProvider.java 2>/dev/null | head -120 || true
+            echo "== A4: zf5 imports / refs (full tree) =="
+            grep -n "^import" out/*/sources/o/zf5.java 2>/dev/null || true
+            grep -rn "zf5\." out/*/sources/com/snaptube out/*/sources/o/*.java 2>/dev/null | grep -v "o/zf5.java" | sort || true
+            echo "== A4: org.mozilla class count + zf5 mozilla refs =="
+            grep -c "org/mozilla" all-classes.txt || true
+            grep -n "mozilla" out/*/sources/o/zf5.java 2>/dev/null || true
+            echo "== A4: JavaScriptEnvironment (snaptubeapp jsbridge) refs =="
+            grep -rln "JavaScriptEnvironment" out/*/sources 2>/dev/null | sort || true
+            echo "== A7: new UmpRequestHelper (full tree) =="
+            grep -rn "new UmpRequestHelper" out/*/sources 2>/dev/null | sort || true
+            echo "== A8: wire EnumAdapter decode body =="
+            sed -n '1,120p' out/*/sources/com/squareup/wire/EnumAdapter.java 2>/dev/null || true
+            echo "== A9: createCombineEngine refs (full tree) =="
+            grep -rn "createCombineEngine" out/*/sources 2>/dev/null | sort || true
+            echo "== A9: iq refs from dataadapter =="
+            grep -rn "iq\.g()\|o\.iq" out/*/sources/com/snaptube/dataadapter 2>/dev/null | sort || true
+            echo "== A10: kg4 refs (full tree) =="
+            grep -rln "kg4\." out/*/sources/com/snaptube out/*/sources/o/*.java 2>/dev/null | sort || true
+            grep -n "GsonBuilder\|Gson\|FieldNaming\|serializeNulls\|excludeFields" out/*/sources/o/kg4.java 2>/dev/null || true
+            echo "== A11: files referencing wandoujia.mtdownload (full tree) =="
+            grep -rln "wandoujia.mtdownload" out/*/sources 2>/dev/null | sort || true
+            echo "== A11: Dispatcher refs outside mtdownload pkg =="
+            grep -rln "mtdownload.Dispatcher\|mtdownload\.c\b" out/*/sources 2>/dev/null | grep -v "wandoujia/mtdownload" | sort || true
+            echo "== A11: Sections / sections persistence greps =="
+            grep -rn "Sections" out/*/sources/com/wandoujia out/*/sources/com/snaptube 2>/dev/null | grep -v "ump/proto\|CommentSection\|getCommentSection" | sort | head -100 || true
+            grep -rn '"start"' out/*/sources/com/wandoujia out/*/sources/com/snaptube/downloader 2>/dev/null | sort | head -60 || true
+            echo "== A11: new Dispatcher / .G( resume call sites =="
+            grep -rn "new Dispatcher\|\.G(" out/*/sources/com/wandoujia out/*/sources/com/snaptube 2>/dev/null | grep -i "dispatch\|section" | sort | head -80 || true
           } > evidence-greps.txt 2>&1 || true
           cat evidence-greps.txt
           find filtered -name '*.java' | sort > filtered-classes.txt
