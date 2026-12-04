@@ -1,0 +1,104 @@
+class	role	evidence_type	source
+o.a13	dyapm FPS-report sink: parsed Trace_FPS reports are forwarded to it	call-site	13 (dyapm §)
+o.az4	Cleaner scan callback type: file/dir scan results are delivered to a list of az4 callbacks	call-site	13 §1
+o.ba1	Safebox/cleaner secret-directory registry: b(dir) records a vault .secret dir, c(path) tests a path, a() flushes	call-site	13 §1/§2
+o.bc6	DyApplication SharedPreferences hook: bc6.a.c(this, name, mode) creates the prefs unless the name is whitelisted	call-site	13 (dyframework §)
+o.bn5	DyApplication view-inflation wrapper: bn5(delegate, activity) is installed before super.onCreate so inflation is intercepted	call-site	13 (dyframework §)
+o.bxc	AppOptimizeKit poller (obfuscated config/poller type, constructed with context + config.b())	call-site	13 (AppOptimizeKit §)
+o.d02	Cleaner engine facade/singleton (d02.j(context)): exposes junkRuleDao() via g() and the scan-engine surface	call-site	13 §1.7
+o.dv4	Interface implemented by dyframework base/DyApplication (one of dv4/pu4/ev4)	type-signature	13 (dyframework §)
+o.e1	Shared dy wx hybrid base class (named BaseHybrid extends o.e1)	type-signature	13 (hybrid §)
+o.e13	dyapm configuration type: the APM reporter is initialised from e13 configurations (TestStrategy swaps in the test config)	call-site	13 (dyapm §)
+o.e15	Cleaner scanner directory matcher: set via d(e15) and consulted for every directory any scanner visits	call-site	13 §1
+o.ev4	Interface implemented by dyframework DyApplication; ev4.a supplies the real platform SharedPreferences delegate	call-site	13 (dyframework §)
+o.f13	dyapm trace parser: b(...) parses Trace_FPS, a(...) parses Trace_EvilMethod (slow-method) traces	call-site	13 (dyapm §)
+o.f90	AppOptimizeKit config type (named among the obfuscated config/poller types zx7/f90/bxc)	call-site	13 (AppOptimizeKit §)
+o.ftc	Cleaner filename filter: a FilenameFilter-type used by the junk scanner over java.io.File paths	type-signature	13 §1
+o.gtc	dywx hybrid helper: gtc.b(activity).c(webView.getUrl()) gates hybrid page handling	call-site	13 (hybrid §)
+o.j13	dyapm tracer: built from config.a() and installed with a report callback (method/FPS tracing engine)	call-site	13 (dyapm §)
+o.kgb	Cleaner per-GarbageType size-accumulator model (value type of the trackInfoMap over child rows)	call-site	13 §1
+o.kz	Cleaner scan feature-gate predicates: d() gates the large-file audio scan, f() chooses the scan root (legacy vs real)	call-site	13 §1
+o.ls	Package add/remove listener (implements o.wr4) and the only consumer of junk-rule rows in the named sources	call-site	13 §1.7/§1.9
+o.mk9	App-cache scanner used by AppCacheScanWorker (mk9.h(...)); its field a is the File.separator + ".secret" vault marker all scanners skip	call-site	13 §1
+o.ns8	Cleaner error reporter: ns8.c(e) reports OutOfMemoryError/errors caught by the scanners	call-site	13 §1
+o.nw4	Cleaner scan batching-callback interface (OverallScanWorker's inner b implements nw4)	type-signature	13 §1
+o.nz0	Cleaner scan work queue: created with capacity Integer.MAX_VALUE as the single work queue	call-site	13 §1
+o.oza	Feature/country predicate helper: U() gates the charging constraint on cleaner work; x(appContext) supplies the country for the doc-15 movie-tab gate	call-site	13 §1; 15 §4
+o.pu4	Interface implemented by dyframework base/DyApplication (one of dv4/pu4/ev4)	type-signature	13 (dyframework §)
+o.r91	Cleaner junk-rule residual checker: y(pkg) and z(totalSize, rule.app, paths, pkg, count, context) drive uninstall-residual prompts	call-site	13 §1.9
+o.rc5	dywx hybrid JS-bridge handler (in the handler set alongside SystemToolHandler and SdkInfoHandler)	call-site	13 (hybrid §)
+o.s91	Cleaner per-module validity-window helper: s91.e(this) gives the window in minutes	call-site	13 §1
+o.st3	File-size summation helper: st3.C(file) sums sizes in the junk-residual scan	call-site	13 §1.9
+o.tk9	OverallScanWorker's scan callback (constructed by the full-storage walk; applies the large-file side of the scan with o.d02)	call-site	13 §1
+o.uq4	dywx hybrid device-info source (model/display/language/country/region) and analytics-sink holder (uq4.d receives hybrid trackEvent)	call-site	13 (hybrid §)
+o.vt3	Cleaner path-eligibility predicate: vt3.h(path) in the junk skip-rule chain (rule disabled entirely on API 30+)	call-site	13 §1
+o.w0c	Safebox vault model interface (classes2): the UI calls getVaultModel() typed as w0c; its implementation is outside the safebox tree	call-site	13 §2
+o.w4b	dyframework Resources wrapper: getResources() returns w4b.a(super.getResources(), new WeakReference(this))	call-site	13 (dyframework §)
+o.wb6	MMKV-backed preferences store of the dyframework base: wb6.c.b(this) performs MMKV init in attachBaseContext; the lazy prefs proxy's real store is a wb6	call-site	13 (dyframework §)
+o.wj5	Cleaner junk-list type: the o.xr AsyncTask checks a new package against the existing junk list held as wj5	call-site	13 §1.9
+o.wr4	Package add/remove listener interface (implemented by o.ls)	type-signature	13 §1.9
+o.wx6	Cleaner junk-scan path matchers: a dir is skipped when its lower-cased path matches wx6.g(...) or wx6.h(...)	call-site	13 §1
+o.xj5	CleanDatabase decorator: CleanDatabase.Companion.a wraps the database in an xj5	call-site	13 §1
+o.xpb	Device UDID value source: the dyapm store's (1, "udid", value) row takes its value from o.xpb	call-site	13 (dyapm §)
+o.xr	AsyncTask that checks a newly installed package against the existing junk list (over o.wj5)	call-site	13 §1.9
+o.y09	Native-library loader helper: y09.a(ctx, "imagehash") loads libimagehash	call-site	13 (dyapm §)
+o.yc2	dyapm report-sink base class (named dyapm/c extends o.yc2)	type-signature	13 (dyapm §)
+o.ycb	Charging-state helper invoked by the cleaner ChargingWorker (ycb.a.a0(); body obfuscated)	call-site	13 §1
+o.zk9	Cleaner scan scheduling/flush engine (classes6): e(...) installs the "scan_work" WorkManager chain (ExistingWorkPolicy.KEEP); zk9.a.d()/b() are the entry/exit hooks that flush WhatsApp status on worker teardown	call-site	13 §1
+o.zx7	AppOptimizeKit configuration type: AppOptimizeKit.f(context, config: zx7)	call-site	13 (AppOptimizeKit §)
+o.a15	Video search engine interface: the engine manager b implements a15 and returns a typed SearchResult of Entity objects	type-signature	15 §3
+o.aga	SearchFacebookFragment ViewModel family (wired via SearchSocialBaseFragment-style F5()/J5())	call-site	15 §3
+o.ao9	Search extra ViewHolder for viewType 30004, constructed with provider.b's n()/o()/l() delegates (purpose undetermined beyond that wiring in doc 15)	call-site	15 §2.3
+o.au1	Mixed-list load gate: Dagger-injected into the list fragment/adapter and called as a()/b()/c() around loads	call-site	15 §1
+o.b15	In-list video preload callback interface: holders implementing b15 receive preload start/stop with the visible fraction	type-signature	15 §1.6
+o.b87	Search provider lazy-delegate type: composite provider.b holds three o.b87 lazy delegates	call-site	15 §3
+o.bad	Search engine parser/adapter passed as z9d.b(client, new o.bad()) on the builtin-engine path	call-site	15 §3
+o.cp3	Mixed-list card ViewHolder mapped by o.vi1.b for cardId 23 (card_feed_video_detail) in the list-factory switch	call-site	15 §1.4
+o.cw4	Multi-tab navigation helper added by NavigableMultiTabFragment	call-site	15 §2
+o.ds7	OkHttp client holder injected into the search HTTP data source (httpGetCharStream/httpGetByteStream run over it)	call-site	15 §3
+o.dv3	Mixed-list card filter: injected into the holder base/adapter and applied to cards before binding	call-site	15 §1.5
+o.e63	Default/generic card ViewHolder: vi1.b falls back to e63 for cardIds with no explicit holder case	call-site	15 §1.4
+o.eg3	Card exposure record: {position, itemView, attachTime, card} entries recorded on view attach	call-site	15 §1.6
+o.et9	Search config fallback reporter: reports the "assets_fallback" event with a 5 s overall timeout on the config fetch	call-site	15 §3
+o.ft9	Search tab URL opener helper: ft9.a.b(context, url)	call-site	15 §3
+o.fz4	Mixed-list analytics reporter: Dagger-injected into the o.j17 holder base	call-site	15 §1.4
+o.gbc	Search logger: the search pipeline's W : o.gbc logger, called with synthetic parameters	call-site	15 §3
+o.i07	Mixed-list base RecyclerView.Adapter over List<Card> (classes4, 626 lines); its inner DiffUtil callback i07.a uses Card.equals for both areItemsTheSame and areContentsTheSame	type-signature	15 §1.3
+o.it9	SearchTikTokFragment ViewModel (method L5())	call-site	15 §3
+o.j17	Mixed-list card ViewHolder base class (classes4, 181 lines): abstract, extends ef9, implements o.vv4, constructed with (RxFragment, View, o.tv4 clickHandler)	type-signature	15 §1.4
+o.j3d	Search web-results parser: results are parsed via j3d.o(...) (outside the named search package)	call-site	15 §3
+o.jt9	Search extra ViewHolder for viewType 30003 (purpose undetermined in doc 15; the id is also checked in the fragments' filter/header logic)	call-site	15 §2.3
+o.k07	Mixed-list production adapter (329 lines): extends o.i07 with exposure tracking (records o.eg3 on attach, feeds o.kt4)	type-signature	15 §1.3/§1.6
+o.kq5	View visibility-fraction helper: kq5.d(view) computes the visible percentage used by exposure/preload	call-site	15 §1.6
+o.kt4	Card exposure sink: o.eg3 exposure records are delivered through kt4	call-site	15 §1.6
+o.kx0	Mixed-list host-fragment interface: the host may veto a card before its exposure is recorded	type-signature	15 §1.6
+o.ls9	YouTube web-results request builder (classes5): builds the GET to youtube.com/results?pbj=1 that feeds the web search generation	call-site	15 §3
+o.mp9	Card ViewHolder for the rich-header / channel cards (cardIds 2033, 2034)	call-site	15 §2.3
+o.ng4	Search parser seam interface: lets the same web-results parser run in-APK or in the plugin	call-site	15 §3
+o.nh1	Card ViewHolder base for cardId 2101 (card_fixed_icon_grid; named FixedIconGridViewHolder extends nh1) and factory case 26	type-signature	15 §1.4
+o.nn4	Card ViewHolder base dispatched by vi1.b for cardIds 27 and 1023	call-site	15 §1.4
+o.nr9	Search playlist-card ViewHolder: viewType 10, only in SearchYoutubeAllFragment	call-site	15 §2.3
+o.nv3	Search filter model: setFilters(List), curSelected and an item-click listener	call-site	15 §2.3
+o.qb8	Cover-family card ViewHolder: vi1.b constructs qb8(..., false) for cardIds {1080, 1081, 1100, 1101, 1159, 1160}	call-site	15 §1.4
+o.qc5	Card click-action converter: qc5.b(String) turns card.action into an Intent	call-site	15 §1
+o.r8d	Builtin video search engine core: adapted through o.z9d.b(client, new o.r8d(context)); the plugin engine's fallback	call-site	15 §3
+o.ry4	Holder visibility-callback interface: holders implementing ry4 get threshold callbacks (H() at <=0.2, I() at >=1.0, K() at <=0.0001, q())	type-signature	15 §1.6
+o.s9	Search ViewHolder selected for any viewType where o.xx0.J(i) is true (which ids qualify is undetermined in doc 15)	call-site	15 §2.3
+o.su4	Exposure layout-manager interface: implemented by ExposureGridLayoutManager and ExposureStaggeredLayoutManager	type-signature	15 §1.6
+o.tv4	Card click-dispatch interface: single method boolean k0(Context, Card, Intent)	type-signature	15 §1
+o.u85	Instagram search data-source interface: named SR InsDataSourceImpl implements u85 and performs the GraphQL fetch	type-signature	15 §3
+o.ut5	Mixed-list HTTP data-source interface: {c(String,int,CacheControl); d(String,String,int,boolean,CacheControl); b()}	type-signature	15 §1
+o.uv4	Plugin card-override / click-dispatch service: extends o.tv4 and vd9, declares list-level hooks; vi1's create method asks it before constructing a holder	call-site	15 §1.4.1
+o.vi1	Mixed-list card factory/registry (classes4, 450 lines): vi1.a(cardId) maps 107 cardIds to layouts, vi1.b(fragment, cardId, view) dispatches 92 cardIds to holders	type-signature	15 §1.4
+o.vo9	'search_all' filter encoding: vo9.b(filter) computes the "all" filter value	call-site	15 §3
+o.vq9	Social-site model lazily resolved by the social search fragment (its socialSite field)	call-site	15 §3
+o.vv4	Card holder binding interface: onBindViewHolder casts holders to vv4 and calls m(Card) / H(Card, ...)	type-signature	15 §1
+o.w00	Card ViewHolder base for cardId 1164 (card_multi_resolution_video); named view/card/a extends w00	type-signature	15 §1.4
+o.xd9	Card ViewHolder factory interface: w0(pos, card) returns the cardId verbatim; the create method X1 dispatches holder construction; SearchYoutubeAllFragment/SearchVideoFragment implement it themselves	type-signature	15 §1.4/§2.3
+o.xx0	CardId predicate helper: xx0.J(i) decides which viewTypes take the o.s9 holder	call-site	15 §2.3
+o.y29	View-holder lifecycle/visibility manager (the list fragment's y): b(holder, visibleFraction) forwards fractions to o.b15 holders and drives preload	call-site	15 §1.6
+o.y63	Instagram search builder chain: the Ins search request is built by a builder chain in o.y63	call-site	15 §3
+o.yf4	Container card ViewHolder dispatched by vi1.b for cardIds {2001, 2003, 2005}	call-site	15 §1.4
+o.ys9	Search-tab remote-config reader (classes5): a() = key.enable_movie_tab (true iff country == "IN"), b() = key.index_movie_tab (default 1), d() = key.use_youtube_style_tab (default false)	call-site	15 §4
+o.z0	Abstract container card ViewHolder base (subcard grids); named GridContainerViewHolder extends z0	type-signature	15 §1.4
+o.z9d	Search engine adapter factory: z9d.b(client, parser) adapts both the builtin engine (o.r8d) and the plugin engine to the search UI	call-site	15 §3

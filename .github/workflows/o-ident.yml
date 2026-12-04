@@ -1,0 +1,69 @@
+name: o-package mass identification (Phase 3 E1)
+
+# Phase-3 workstream E1: fingerprint every o.* class (declaration,
+# R references, string literals, package references, neighbourhood of
+# the already-identified classes) and apply the evidence-tier rules in
+# tools/o-ident/o_identify.py. One matrix job per dex: JADX the dex
+# (same pinned toolchain as full-dex.yml), then run the script over
+# out/sources/o only. Bulk compute lives here, never on the local VM.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  o-ident:
+    name: o-ident ${{ matrix.dex }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        dex: [classes, classes2, classes3, classes4, classes5, classes6]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download JADX (pinned v1.5.7)
+        run: |
+          set -euo pipefail
+          curl -L -o /tmp/jadx.zip "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip"
+          mkdir -p ~/jadx && unzip -q -o /tmp/jadx.zip -d ~/jadx
+          chmod +x ~/jadx/bin/jadx
+          ~/jadx/bin/jadx --version
+
+      - name: JADX decompile (this dex)
+        run: |
+          set -uo pipefail
+          mkdir -p out logs
+          ~/jadx/bin/jadx --no-res --show-bad-code --rename-flags none --threads-count 4 \
+            -d out "apk-dex/${{ matrix.dex }}.dex" > "logs/${{ matrix.dex }}.jadx.log" 2>&1 || echo "jadx exit: $? (3 = finished with errors, expected)"
+          find out/sources/o -name '*.java' | wc -l
+
+      - name: Fingerprint + tier the o package
+        run: |
+          set -euo pipefail
+          python3 tools/o-ident/o_identify.py \
+            --srcdir out/sources/o \
+            --dex "${{ matrix.dex }}" \
+            --known204 tools/o-ident/known204.txt \
+            --additions tools/o-ident/known-additions-docs13-15.tsv \
+            --out "o-fingerprints-${{ matrix.dex }}.tsv"
+          ls -la o-fingerprints-*
+
+      - name: Upload fingerprints
+        uses: actions/upload-artifact@v4
+        with:
+          name: o-ident-${{ matrix.dex }}
+          path: |
+            o-fingerprints-${{ matrix.dex }}.tsv
+            o-fingerprints-${{ matrix.dex }}.tsv.vi1.tsv
+          if-no-files-found: warn
+          retention-days: 30
