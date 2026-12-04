@@ -31,7 +31,7 @@ DECL_RE = re.compile(
     r'(?:\s+permits\s+[^{]+?)?\s*\{', re.S)
 
 STR_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
-R_RE = re.compile(r'\bR\.(layout|id|string|drawable|style|color|dimen|anim|animator|menu|xml|array|attr|bool|integer|plurals|raw|mipmap)\.([A-Za-z0-9_]+)')
+R_RE = re.compile(r'\bR(?:\.|\$)(layout|id|string|drawable|style|color|dimen|anim|animator|menu|xml|array|attr|bool|integer|plurals|raw|mipmap)\.([A-Za-z0-9_]+)')
 HOST_RE = re.compile(r'https?://([a-zA-Z0-9.\-]+)')
 
 PKG_PATTERNS = {
@@ -202,8 +202,20 @@ def main():
     ap.add_argument('--dex', required=True)
     ap.add_argument('--known204', required=True)
     ap.add_argument('--additions', required=True)
+    ap.add_argument('--allnames', required=True)
     ap.add_argument('--out', required=True)
     args = ap.parse_args()
+
+    all_names = set()
+    with open(args.allnames) as f:
+        for line in f:
+            line = line.strip()
+            if line and '.' not in line:
+                all_names.add(line)
+    all_tok_re = None
+    if all_names:
+        alt = '|'.join(sorted((re.escape(k) for k in all_names), key=len, reverse=True))
+        all_tok_re = re.compile(r'\b(' + alt + r')\b')
 
     known204 = set()
     with open(args.known204) as f:
@@ -226,10 +238,17 @@ def main():
 
     rows = []
     vi1_map = {}
-    files = sorted(fn for fn in os.listdir(args.srcdir) if fn.endswith('.java'))
-    for fn in files:
-        name = fn[:-5]
-        path = os.path.join(args.srcdir, fn)
+    files = []
+    for dirpath, _, fns in os.walk(args.srcdir):
+        for fn in fns:
+            if fn.endswith('.java'):
+                files.append(os.path.join(dirpath, fn))
+    files.sort()
+    for path in files:
+        rel = os.path.relpath(path, args.srcdir)
+        dotted = rel[:-5].replace(os.sep, '.')   # e.g. http.GET or plain abc
+        name = dotted.split('.')[-1]
+        subpkg = dotted.rsplit('.', 1)[0] if '.' in dotted else ''
         with open(path, errors='ignore') as f:
             text = f.read()
         lines = text.count('\n') + 1
@@ -258,10 +277,17 @@ def main():
         pkgs = sorted(k for k, rx in PKG_RE.items() if rx.search(text))
         code = strip_code(text)
         neighbours = sorted(set(known_tok_re.findall(code)) - {name}) if known_tok_re else []
+        o_refs_all = sorted(set(all_tok_re.findall(code)) - {name}) if all_tok_re else []
 
         # ---- verified rules
         tier, role, evid = 'UNIDENTIFIED', '', ''
-        if name in additions:
+        if subpkg:
+            tier = 'VERIFIED'
+            evid = 'SDK-match'
+            role = (f'Relocated Retrofit library class o.{dotted} (retrofit2 subpackage '
+                    f'"{subpkg}" relocated under o with original names; doc 16 §1.2 pattern, '
+                    f'found by E1 in the classes6 subpackage tree)')
+        elif name in additions:
             role, evid, src = additions[name]
             tier, evid = 'VERIFIED', f'{evid} ({src})'
         elif name in known204:
@@ -303,7 +329,7 @@ def main():
                 role = 'References package(s): ' + ', '.join(pkgs[:8])
 
         rows.append({
-            'class': 'o.' + name, 'dex': args.dex, 'lines': lines, 'kind': kind,
+            'class': 'o.' + dotted, 'dex': args.dex, 'lines': lines, 'kind': kind,
             'extends': ';'.join(ext_list), 'implements': ';'.join(impl_list),
             'r_layout': ';'.join(sorted(rrefs.get('layout', []))),
             'r_string': ';'.join(sorted(rrefs.get('string', []))[:20]),
@@ -311,6 +337,7 @@ def main():
             'pkgs': ';'.join(pkgs), 'hosts': ';'.join(hosts),
             'strings': ' | '.join(distinctive),
             'neighbours': ';'.join('o.' + n for n in neighbours),
+            'o_refs': ';'.join('o.' + n for n in o_refs_all),
             'tier': tier, 'role': role, 'evidence': evid,
         })
 
@@ -322,7 +349,7 @@ def main():
                 vi1_map.setdefault(cm.group(2), set()).add(cm.group(1))
 
     cols = ['class','dex','lines','kind','extends','implements','r_layout','r_string','r_id',
-            'pkgs','hosts','strings','neighbours','tier','role','evidence']
+            'pkgs','hosts','strings','neighbours','o_refs','tier','role','evidence']
     with open(args.out, 'w') as f:
         f.write('\t'.join(cols) + '\n')
         for r in rows:

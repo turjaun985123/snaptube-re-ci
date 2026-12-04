@@ -55,6 +55,7 @@ jobs:
             --dex "${{ matrix.dex }}" \
             --known204 tools/o-ident/known204.txt \
             --additions tools/o-ident/known-additions-docs13-15.tsv \
+            --allnames tools/o-ident/all-o-names.txt \
             --out "o-fingerprints-${{ matrix.dex }}.tsv"
           ls -la o-fingerprints-*
 
@@ -66,4 +67,36 @@ jobs:
             o-fingerprints-${{ matrix.dex }}.tsv
             o-fingerprints-${{ matrix.dex }}.tsv.vi1.tsv
           if-no-files-found: warn
+          retention-days: 30
+
+  merge:
+    name: Merge + transitive closure + cluster labelling
+    needs: o-ident
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all fingerprint artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: o-ident-*
+          path: fps
+          merge-multiple: true
+
+      - name: Merge
+        run: |
+          set -euo pipefail
+          ls -la fps/
+          python3 tools/o-ident/merge_o.py \
+            --indir fps \
+            --areas tools/o-ident/known204-areas.tsv \
+            --outdir merged
+
+      - name: Upload merged identification
+        uses: actions/upload-artifact@v4
+        with:
+          name: o-ident-merged
+          path: merged/
+          if-no-files-found: error
           retention-days: 30
