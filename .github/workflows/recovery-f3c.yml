@@ -1,0 +1,158 @@
+name: F3c classes6 fast routes (baksmali + JADX simple/fallback only)
+
+# DEEPEST phase 4, F3 insurance run: classes6 only, fast routes only.
+# The round-1 classes6 job's Vineflower full-jar step ran very long
+# (Rhino-scale jar); this workflow secures the baksmali + JADX simple/fallback
+# results for the 7 classes6 residue targets independently.
+# Same target lists and marker set as recovery-f3.yml.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recover:
+    name: F3c recover classes6
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DEX: classes6
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download pinned tools (baksmali 2.5.2, JADX 1.5.7)
+        run: |
+          set -euo pipefail
+          mkdir -p tools logs
+          curl -L -o tools/baksmali.jar "https://bitbucket.org/JesusFreke/smali/downloads/baksmali-2.5.2.jar"
+          curl -L -o /tmp/jadx.zip "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip"
+          mkdir -p tools/jadx && unzip -q -o /tmp/jadx.zip -d tools/jadx
+          chmod +x tools/jadx/bin/jadx
+          tools/jadx/bin/jadx --version || true
+
+      - name: baksmali full dex + extract target smali + stats
+        run: |
+          set -euo pipefail
+          java -jar tools/baksmali.jar d "apk-dex/${DEX}.dex" -o smali-all > "logs/${DEX}.baksmali.log" 2>&1
+          python3 - << 'PYEOF'
+          import os, json, shutil
+          dex = os.environ["DEX"]
+          def load(name):
+              with open(f"recovery-f3/targets/{dex}-{name}.txt") as f:
+                  return [l.strip() for l in f if l.strip()]
+          stats = {}
+          os.makedirs("out/smali", exist_ok=True)
+          for kind in ("still", "partial"):
+              for cls in load(kind):
+                  rel = cls.replace(".", "/") + ".smali"
+                  src = os.path.join("smali-all", rel)
+                  if not os.path.isfile(src):
+                      stats[cls] = {"smali_found": False}
+                      continue
+                  dst = os.path.join("out/smali", rel)
+                  os.makedirs(os.path.dirname(dst), exist_ok=True)
+                  shutil.copyfile(src, dst)
+                  txt = open(src, errors="ignore").read()
+                  lines = txt.splitlines()
+                  stats[cls] = {"smali_found": True, "smali_lines": len(lines),
+                                "methods": sum(1 for l in lines if l.startswith(".method")),
+                                "fields": sum(1 for l in lines if l.startswith(".field")),
+                                "try_blocks": txt.count(":try_start"),
+                                "switches": txt.count("packed-switch") + txt.count("sparse-switch")}
+          json.dump(stats, open("out/smali-stats.json", "w"), indent=1, sort_keys=True)
+          print(stats)
+          PYEOF
+
+      - name: JADX simple + fallback (full dex)
+        run: |
+          set -uo pipefail
+          tools/jadx/bin/jadx --no-res --rename-flags none --threads-count 4 \
+            --decompilation-mode simple -d jadx-simple "apk-dex/${DEX}.dex" \
+            > "logs/${DEX}.jadx-simple.log" 2>&1 || echo "jadx-simple exit: $?"
+          tools/jadx/bin/jadx --no-res --rename-flags none --threads-count 4 \
+            --decompilation-mode fallback -d jadx-fallback "apk-dex/${DEX}.dex" \
+            > "logs/${DEX}.jadx-fallback.log" 2>&1 || echo "jadx-fallback exit: $?"
+          find jadx-simple jadx-fallback -name '*.java' 2>/dev/null | wc -l
+
+      - name: Judge JADX routes per target
+        run: |
+          set -euo pipefail
+          python3 - << 'PYEOF'
+          import os, re, json, shutil
+          dex = os.environ["DEX"]
+          def load(name):
+              with open(f"recovery-f3/targets/{dex}-{name}.txt") as f:
+                  return [l.strip() for l in f if l.strip()]
+          BAD = ["Unable to decompile", "could not be decompiled", "Could not decompile",
+                 "Unable to fully structure code", "$VF: Unable", "JADX ERROR"]
+          EXTRA = ["Method not decompiled", "Code decompiled incorrectly"]
+          DECL = re.compile(r"\b(class|interface|enum|record|@interface)\s+[\w$]+")
+          ROOTS = [("jadx-simple", "jadx-simple/sources"), ("jadx-fallback", "jadx-fallback/sources")]
+          def assess(path):
+              if not os.path.isfile(path):
+                  return None
+              txt = open(path, errors="ignore").read()
+              if len(txt) < 60 or not DECL.search(txt):
+                  return None
+              return {"bytes": len(txt), "bad_markers": [b for b in BAD if b in txt],
+                      "extra_markers": [b for b in EXTRA if b in txt]}
+          def locate(root, rel, top_rel, inner):
+              a = assess(os.path.join(root, rel))
+              if a is not None:
+                  return a, os.path.join(root, rel)
+              if inner:
+                  a2 = assess(os.path.join(root, top_rel))
+                  if a2 is not None:
+                      t = open(os.path.join(root, top_rel), errors="ignore").read()
+                      if re.search(r"\b(class|interface|enum|record)\s+" + re.escape(inner) + r"\b", t):
+                          return a2, os.path.join(root, top_rel)
+              return None, None
+          report = []
+          for kind in ("still", "partial"):
+              for cls in load(kind):
+                  rel = cls.replace(".", "/") + ".java"
+                  top_rel = cls.split("$")[0].replace(".", "/") + ".java"
+                  inner = cls.split("$")[-1] if "$" in cls else None
+                  cands, clean_tool, clean_src = {}, None, None
+                  for tool, root in ROOTS:
+                      a, src = locate(root, rel, top_rel, inner)
+                      if a is None:
+                          continue
+                      cands[tool] = a
+                      dst = os.path.join("out/cand", tool, rel)
+                      os.makedirs(os.path.dirname(dst), exist_ok=True)
+                      shutil.copyfile(src, dst)
+                      if clean_tool is None and not a["bad_markers"] and not a["extra_markers"]:
+                          clean_tool, clean_src = tool, src
+                  entry = {"class": cls, "phase3": kind, "candidates": cands}
+                  if clean_tool:
+                      dst = os.path.join("out/best", rel)
+                      os.makedirs(os.path.dirname(dst), exist_ok=True)
+                      shutil.copyfile(clean_src, dst)
+                      entry.update(status="clean", tool=clean_tool)
+                  elif cands:
+                      entry.update(status="partial", tool=max(cands, key=lambda t: cands[t]["bytes"]))
+                  else:
+                      entry.update(status="still", tool=None)
+                  report.append(entry)
+          json.dump(report, open("out/report.json", "w"), indent=1)
+          for r in report:
+              print(r["status"], r.get("tool"), r["class"])
+          PYEOF
+
+      - name: Upload F3c artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: recovery-f3c-classes6
+          path: |
+            out/
+            logs/
+          retention-days: 90
