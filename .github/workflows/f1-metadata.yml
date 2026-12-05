@@ -1,0 +1,106 @@
+name: F1 Kotlin @Metadata mining (DEEPER phase 4)
+
+# DEEPER/DEEPEST phase 4, worker F1: mine Kotlin @Metadata (d1/d2),
+# @JvmName, enum entries, kotlinx-serialization descriptors and smali
+# const-string xrefs for obfuscated o.* classes — evidence BELOW the
+# JADX .java layer that phase 3 (o-ident.yml) could not see.
+# One matrix job per dex: baksmali the dex (same pinned jar + fallback
+# pattern as full-dex.yml), then run tools/f1-metadata/parse_metadata.py
+# over the smali tree. A merge job combines the per-dex TSVs.
+# All compute on CI; local work is authoring + merging + docs only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  f1-metadata:
+    name: F1 metadata ${{ matrix.dex }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        dex: [classes, classes2, classes3, classes4, classes5, classes6]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download baksmali (standalone jar, with fallbacks)
+        run: |
+          set -uo pipefail
+          ok=""
+          for url in \
+            "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar" \
+            "https://bitbucket.org/JesusFreke/smali/downloads/baksmali-2.5.2.jar" ; do
+            echo "trying $url"
+            if curl -L -o /tmp/baksmali.jar "$url" && java -jar /tmp/baksmali.jar --help >/dev/null 2>&1; then
+              ok="$url"; break
+            fi
+          done
+          if [ -z "$ok" ]; then echo "BAKSMALI_UNAVAILABLE" > baksmali-status.txt; else echo "baksmali from $ok" > baksmali-status.txt; fi
+          cat baksmali-status.txt
+
+      - name: Baksmali disassembly
+        run: |
+          set -euo pipefail
+          mkdir -p smali-all
+          java -jar /tmp/baksmali.jar disassemble "apk-dex/${{ matrix.dex }}.dex" -o smali-all
+          find smali-all/o -name '*.smali' | wc -l
+
+      - name: Parse @Metadata + xrefs
+        run: |
+          set -euo pipefail
+          python3 tools/f1-metadata/parse_metadata.py \
+            --smali-root smali-all \
+            --dex "${{ matrix.dex }}" \
+            --out-meta "f1-meta-${{ matrix.dex }}.tsv" \
+            --out-xref "f1-xref-${{ matrix.dex }}.tsv"
+          ls -la f1-*.tsv
+
+      - name: Upload per-dex results
+        uses: actions/upload-artifact@v4
+        with:
+          name: f1-metadata-${{ matrix.dex }}
+          path: |
+            f1-meta-${{ matrix.dex }}.tsv
+            f1-xref-${{ matrix.dex }}.tsv
+            baksmali-status.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  merge:
+    name: Merge F1 results
+    needs: f1-metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all per-dex artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: f1-metadata-*
+          path: fps
+          merge-multiple: true
+
+      - name: Merge
+        run: |
+          set -euo pipefail
+          ls -la fps/
+          python3 tools/f1-metadata/merge_f1.py --indir fps --outdir merged
+
+      - name: Upload merged F1 identification
+        uses: actions/upload-artifact@v4
+        with:
+          name: f1-metadata-merged
+          path: merged/
+          if-no-files-found: error
+          retention-days: 30
