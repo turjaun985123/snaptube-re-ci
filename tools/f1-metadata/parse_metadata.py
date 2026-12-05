@@ -73,8 +73,28 @@ def unescape(s):
     return ''.join(out)
 
 
+def fix_surrogates(s):
+    """Combine UTF-16 surrogate pairs; replace lone surrogates."""
+    out = []
+    i = 0
+    while i < len(s):
+        o = ord(s[i])
+        if 0xD800 <= o <= 0xDBFF and i + 1 < len(s) \
+                and 0xDC00 <= ord(s[i + 1]) <= 0xDFFF:
+            out.append(chr(0x10000 + ((o - 0xD800) << 10) + (ord(s[i + 1]) - 0xDC00)))
+            i += 2
+        elif 0xD800 <= o <= 0xDFFF:
+            out.append('?')
+            i += 1
+        else:
+            out.append(s[i])
+            i += 1
+    return ''.join(out)
+
+
 def clean(v):
-    return v.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').strip()
+    return fix_surrogates(v).replace('\t', ' ').replace('\n', ' ') \
+        .replace('\r', ' ').strip()
 
 
 def extract_array(block, key):
@@ -257,13 +277,13 @@ def main():
                           ';'.join(sorted(named_refs)[:80]),
                           ' | '.join(distinctive[:25])])
 
-    with open(args.out_meta, 'w') as fh:
+    with open(args.out_meta, 'w', encoding='utf-8', errors='replace') as fh:
         fh.write('dex\tclass\thas_metadata\tmetadata_k\tsource_file\t'
                  'candidate_name\tcandidate_subtype\tserial_name\tmember_names\t'
                  'jvm_names\tenum_entries\td2_raw\n')
         for r in meta_rows:
             fh.write('\t'.join(clean(str(c)) for c in r) + '\n')
-    with open(args.out_xref, 'w') as fh:
+    with open(args.out_xref, 'w', encoding='utf-8', errors='replace') as fh:
         fh.write('dex\tclass\to_refs\tnamed_refs\tdistinctive_strings\n')
         for r in xref_rows:
             fh.write('\t'.join(clean(str(c)) for c in r) + '\n')
