@@ -1,0 +1,2 @@
+org.mozilla.javascript.JavaMembers
+retrofit2.KotlinExtensions
