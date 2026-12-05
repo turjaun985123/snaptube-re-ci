@@ -57,6 +57,7 @@ summary = {"smali_files": len(files)}
 item1_rows = []
 targets = {
     "AlbumList": "com/wandoujia/em/common/proto/AlbumList.smali",
+    "SongList": "com/wandoujia/em/common/proto/SongList.smali",
     "ListPageResponse": "com/wandoujia/em/common/proto/ListPageResponse.smali",
 }
 for label, suffix in targets.items():
