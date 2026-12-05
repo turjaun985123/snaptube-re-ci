@@ -1,0 +1,23 @@
+name: F5 complete string census (Phase 4 DEEPEST)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  f5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run F5 string census (dex string_ids, pure python)
+        run: |
+          set -euo pipefail
+          python3 scripts/f5_strings.py
+          wc -l f5-out/*.tsv && cat f5-out/counts.tsv && cat f5-out/summary.json
+      - name: Upload F5 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: f5-strings
+          path: f5-out/
+          if-no-files-found: error
+          retention-days: 30
