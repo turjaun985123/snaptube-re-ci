@@ -47,19 +47,38 @@ STOPWORDS = {
 PREFIXES = ("get", "create", "new", "build", "make", "load", "fetch",
             "find", "query", "obtain", "provide", "init", "setup", "setUp")
 
-def meaningful(name):
+EXTRA_STOP = {"path", "file", "url", "uri", "key", "text", "title",
+              "count", "size", "index", "boolean", "integer", "number",
+              "byte", "char", "character", "double", "float", "short",
+              "long", "int", "void", "serialdesc2"}
+
+def meaningful(name, target_simple=""):
     """A slot name is role-bearing if it is a real identifier, not an
-    obfuscated stub (single letters / letter+digits) and not generic."""
+    obfuscated stub (single letters / letter+digits), not generic, and
+    not a JADX-synthesised placeholder. JADX names nameless locals,
+    params and fields after their obfuscated type (e.g. 'm53Var',
+    'cs6VarA', 'bj3VarArr') — those carry NO role information and are
+    rejected: any name containing the target's simple name, or ending
+    in a Var/VarArr-style suffix, is a synthesis artefact."""
     if not name or len(name) < 4:
         return False
     if not re.fullmatch(r"[a-z][a-zA-Z0-9]*", name):
         return False
     low = name.lower()
-    if low in STOPWORDS:
+    if low in STOPWORDS or low in EXTRA_STOP:
         return False
+    if target_simple and target_simple.lower() in low:
+        return False  # type-derived placeholder (m53Var, fz1Var, ...)
+    if re.search(r"Var[A-Z0-9]*$", name) or re.search(r"Arr$", name):
+        return False  # JADX Var / VarArr synthesis suffix
     if not re.search(r"[aeiouy]", low):
         return False  # consonant-only stubs are obfuscation residue
     if re.fullmatch(r"[a-z]+[0-9]+", low):
+        return False
+    role = slot_role(name).lower()
+    if role in STOPWORDS or role in EXTRA_STOP or len(role) < 4:
+        return False
+    if target_simple and target_simple.lower() in role:
         return False
     return True
 
@@ -381,7 +400,7 @@ def main():
                 continue
             best = None
             for owner, name, kind in slot_index.get(c, ()):
-                if not meaningful(name):
+                if not meaningful(name, c.rsplit(".", 1)[-1]):
                     continue
                 owner_ok = (not owner.startswith("o.")) or owner in verified_at_start
                 if not owner_ok:
