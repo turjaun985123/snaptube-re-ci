@@ -1,0 +1,56 @@
+name: F4 small-residue verification (Phase 4 DEEPEST)
+
+# F4: smali xrefs closing the 3-item residue — proto field types (doc 22
+# §4.5), feedback ticket host mechanism (doc 22 §5.4 / doc 14 §7), and the
+# getpo_precoded consumption chain (doc 23 §2 remainder). Static only.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/f4_residue.py"
+      - ".github/workflows/f4-residue.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  f4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download baksmali (standalone jar, with fallbacks)
+        run: |
+          set -uo pipefail
+          ok=""
+          for url in \
+            "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar" \
+            "https://bitbucket.org/JesusFreke/smali/downloads/baksmali-2.5.2.jar" ; do
+            if curl -L -o /tmp/baksmali.jar "$url" && java -jar /tmp/baksmali.jar --help >/dev/null 2>&1; then ok="$url"; break; fi
+          done
+          echo "baksmali: $ok" | tee baksmali-status.txt
+          test -n "$ok"
+      - name: Baksmali disassemble all 6 dex
+        run: |
+          set -uo pipefail
+          for d in classes classes2 classes3 classes4 classes5 classes6; do
+            java -jar /tmp/baksmali.jar disassemble "apk-dex/$d.dex" -o "smali/$d" || echo "BAKSMALI FAIL $d"
+          done
+          find smali -name '*.smali' | wc -l
+      - name: Run F4 residue scans
+        run: python3 tools/f4_residue.py
+      - name: Upload F4 results
+        uses: actions/upload-artifact@v4
+        with:
+          name: f4-residue
+          path: f4-out/
+          if-no-files-found: error
+          retention-days: 90
