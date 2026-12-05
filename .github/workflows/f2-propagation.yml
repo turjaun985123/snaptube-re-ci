@@ -1,0 +1,173 @@
+name: F2 Label propagation to fixpoint (DEEPEST phase 4)
+
+# Worker F2: propagate the phase-3 + F1 identifications over every
+# deposited edge type (call graph, inheritance incl. transitive override
+# chains, field/parameter/return declared types, layout-binding edges,
+# F1 smali xrefs) in rounds until fixpoint.
+#
+# Tier discipline: VERIFIED promotions require NAMING evidence only
+# (role-named slots in named/verified code, inheritance of a verified
+# interface/abstract/base contract, or a Kotlin @Metadata d1 field-1
+# name from the d1-decode jobs below). Neighbourhood-only promotions
+# stay CLUSTER-ATTRIBUTED with round + path recorded.
+#
+# Also runs the F1 micro-task: full generic protobuf decode of the
+# surviving @Metadata d1 arrays (per-dex baksmali matrix + decode).
+# All compute on CI; local work is authoring + merging + docs only.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  d1-decode:
+    name: F2 d1 protobuf decode ${{ matrix.dex }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        dex: [classes, classes2, classes3, classes4, classes5, classes6]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download baksmali (standalone jar, with fallbacks)
+        run: |
+          set -uo pipefail
+          ok=""
+          for url in \
+            "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2.jar" \
+            "https://bitbucket.org/JesusFreke/smali/downloads/baksmali-2.5.2.jar" ; do
+            echo "trying $url"
+            if curl -L -o /tmp/baksmali.jar "$url" && java -jar /tmp/baksmali.jar --help >/dev/null 2>&1; then
+              ok="$url"; break
+            fi
+          done
+          if [ -z "$ok" ]; then echo "BAKSMALI_UNAVAILABLE" > baksmali-status.txt; else echo "baksmali from $ok" > baksmali-status.txt; fi
+          cat baksmali-status.txt
+
+      - name: Baksmali disassembly
+        run: |
+          set -euo pipefail
+          mkdir -p smali-all
+          java -jar /tmp/baksmali.jar disassemble "apk-dex/${{ matrix.dex }}.dex" -o smali-all
+
+      - name: Generic protobuf decode of @Metadata d1
+        run: |
+          set -euo pipefail
+          python3 tools/f2-propagation/d1_decode.py \
+            --smali-root smali-all \
+            --dex "${{ matrix.dex }}" \
+            --out "d1-names-${{ matrix.dex }}.tsv"
+          cat "d1-names-${{ matrix.dex }}.tsv"
+
+      - name: Upload per-dex d1 results
+        uses: actions/upload-artifact@v4
+        with:
+          name: f2-d1-${{ matrix.dex }}
+          path: |
+            d1-names-${{ matrix.dex }}.tsv
+            baksmali-status.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  d1-merge:
+    name: Merge d1 decode results
+    needs: d1-decode
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all per-dex d1 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: f2-d1-*
+          path: d1in
+          merge-multiple: true
+
+      - name: Merge d1 TSVs
+        run: |
+          set -euo pipefail
+          mkdir -p d1merged
+          head -1 d1in/d1-names-classes.tsv > d1merged/d1-names-all.tsv
+          for f in d1in/d1-names-*.tsv; do tail -n +2 "$f" >> d1merged/d1-names-all.tsv; done
+          wc -l d1merged/d1-names-all.tsv
+          awk -F'\t' '$4 != ""' d1merged/d1-names-all.tsv || true
+
+      - name: Upload merged d1 results
+        uses: actions/upload-artifact@v4
+        with:
+          name: f2-d1-merged
+          path: d1merged/
+          if-no-files-found: error
+          retention-days: 30
+
+  propagate:
+    name: F2 propagation to fixpoint
+    needs: d1-merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download JADX (pinned v1.5.7 — same as full-dex.yml)
+        run: |
+          set -euo pipefail
+          curl -L -o /tmp/jadx.zip "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip"
+          mkdir -p ~/jadx && unzip -q -o /tmp/jadx.zip -d ~/jadx
+          chmod +x ~/jadx/bin/jadx
+          ~/jadx/bin/jadx --version
+
+      - name: JADX full unfiltered decompile (all 6 dex)
+        run: |
+          set -uo pipefail
+          mkdir -p src logs
+          for dex in classes classes2 classes3 classes4 classes5 classes6; do
+            echo "=== $dex ==="
+            ~/jadx/bin/jadx --no-res --show-bad-code --rename-flags none --threads-count 4 \
+              -d "src/$dex" "apk-dex/$dex.dex" > "logs/$dex.jadx.log" 2>&1 || \
+              echo "jadx $dex exit: $? (3 = finished with errors — expected)"
+            find "src/$dex" -name '*.java' | wc -l
+          done
+
+      - name: Download merged d1 results
+        uses: actions/download-artifact@v4
+        with:
+          name: f2-d1-merged
+          path: d1merged
+
+      - name: Propagate labels to fixpoint
+        run: |
+          set -euo pipefail
+          python3 tools/f2-propagation/propagate.py \
+            --inputs tools/f2-propagation/inputs \
+            --jadx-src src \
+            --d1-names d1merged/d1-names-all.tsv \
+            --outdir out-f2
+          ls -la out-f2/
+          cat out-f2/fixpoint-log.txt
+
+      - name: Upload F2 propagation results
+        uses: actions/upload-artifact@v4
+        with:
+          name: f2-propagation-results
+          path: |
+            out-f2/
+            logs/
+          if-no-files-found: error
+          retention-days: 30
