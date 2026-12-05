@@ -41,6 +41,9 @@ SERIAL_CTOR_RE = re.compile(
     r'PluginGeneratedSerialDescriptor|GeneratedSerializer|'
     r'kotlinx/serialization/internal/.*?\$serializer')
 FQ_DOTTED_RE = re.compile(r'^(?:[a-z][a-z0-9_]*\.){2,}[A-Za-z][A-Za-z0-9_.$]*$')
+FQ_INTERNAL_RE = re.compile(r'^[A-Za-z_$][A-Za-z0-9_$]*(?:/[A-Za-z_$][A-Za-z0-9_$]*)+$')
+FIELD_NAME_RE = re.compile(r'^\.field\s+(?:\S+\s+)*?([A-Za-z_$][A-Za-z0-9_$]*)\s*:', re.M)
+MODULE_RE = re.compile(r'^(?:[a-z0-9]+[-_])*[a-z0-9]+(?:_release|NormalRelease|-proto)$|^[a-z][a-z0-9_]*_release$')
 IDENT_RE = re.compile(r'^[A-Za-z_$][A-Za-z0-9_$]*$')
 
 STOP_TOKENS = {
@@ -188,6 +191,9 @@ def main():
                 if sm:
                     source_file = clean(unescape(sm.group(1)))
             enum_entries += FIELD_ENUM_RE.findall(text)
+            for fn in FIELD_NAME_RE.findall(text):
+                if len(fn) >= 3 and fn not in ('serialVersionUID',):
+                    member_pool.append(fn)
             for mn in METHOD_RE.findall(text):
                 if len(mn) >= 3 and mn not in ('<init>', '<clinit>'):
                     member_pool.append(mn)
@@ -231,10 +237,9 @@ def main():
         if not candidate:
             for tok in d2_all:
                 t = tok.strip()
-                if '/' in t and not t.startswith('L') and IDENT_RE.match(simple_of(t)) \
+                if FQ_INTERNAL_RE.match(t) \
                         and simple_of(t) != obf_simple and len(simple_of(t)) >= 2:
-                    candidate, subtype = simple_of(t) if '.' not in t else t, 'metadata-d2'
-                    candidate = t.replace('/', '.')
+                    candidate, subtype = t.replace('/', '.'), 'metadata-d2'
                     break
             if not candidate and d2_all:
                 t0 = d2_all[0].strip()
@@ -263,9 +268,15 @@ def main():
         if source_file and not subtype:
             subtype = 'source-file'
 
+        kotlin_module = ''
+        for tok in reversed(d2_all):
+            t = tok.strip()
+            if MODULE_RE.match(t):
+                kotlin_module = t
+                break
         d2_raw = '|'.join(clean(x) for x in d2_all)[:2000]
         meta_rows.append([args.dex, cls, str(has_meta), meta_k, source_file,
-                          candidate, subtype, serial_name,
+                          candidate, subtype, serial_name, kotlin_module,
                           member_str,
                           ';'.join(sorted(set(jvm_names))[:20]),
                           ';'.join(sorted(set(enum_entries))[:40]),
@@ -279,8 +290,8 @@ def main():
 
     with open(args.out_meta, 'w', encoding='utf-8', errors='replace') as fh:
         fh.write('dex\tclass\thas_metadata\tmetadata_k\tsource_file\t'
-                 'candidate_name\tcandidate_subtype\tserial_name\tmember_names\t'
-                 'jvm_names\tenum_entries\td2_raw\n')
+                 'candidate_name\tcandidate_subtype\tserial_name\tkotlin_module\t'
+                 'member_names\tjvm_names\tenum_entries\td2_raw\n')
         for r in meta_rows:
             fh.write('\t'.join(clean(str(c)) for c in r) + '\n')
     with open(args.out_xref, 'w', encoding='utf-8', errors='replace') as fh:
